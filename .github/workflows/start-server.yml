@@ -1,0 +1,67 @@
+
+name: Start Hussain Masaji Infrastructure
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  start-infrastructure:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+
+      - name: Start RDS PostgreSQL
+        shell: bash
+        run: |
+          STATUS=$(aws rds describe-db-instances \
+            --db-instance-identifier "${{ vars.RDS_DB_INSTANCE_IDENTIFIER }}" \
+            --query 'DBInstances[0].DBInstanceStatus' \
+            --output text)
+
+          if [ "$STATUS" = "stopped" ]; then
+            aws rds start-db-instance \
+              --db-instance-identifier "${{ vars.RDS_DB_INSTANCE_IDENTIFIER }}"
+          elif [ "$STATUS" = "available" ]; then
+            echo "RDS is already available."
+          else
+            echo "Unexpected RDS state: $STATUS"
+            exit 1
+          fi
+
+      - name: Wait for RDS Availability
+        run: |
+          aws rds wait db-instance-available \
+            --db-instance-identifier "${{ vars.RDS_DB_INSTANCE_IDENTIFIER }}"
+
+      - name: Start EC2 Instance
+        shell: bash
+        run: |
+          STATE=$(aws ec2 describe-instances \
+            --instance-ids "${{ vars.EC2_INSTANCE_ID }}" \
+            --query 'Reservations[0].Instances[0].State.Name' \
+            --output text)
+
+          if [ "$STATE" = "stopped" ]; then
+            aws ec2 start-instances \
+              --instance-ids "${{ vars.EC2_INSTANCE_ID }}"
+
+            aws ec2 wait instance-running \
+              --instance-ids "${{ vars.EC2_INSTANCE_ID }}"
+          elif [ "$STATE" = "running" ]; then
+            echo "EC2 is already running."
+          else
+            echo "Unexpected EC2 state: $STATE"
+            exit 1
+          fi
+
+      - name: Startup Complete
+        run: echo "RDS and EC2 startup commands completed."

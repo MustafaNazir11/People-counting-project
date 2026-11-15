@@ -1,0 +1,62 @@
+
+name: Stop People Counting Infrastructure
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  stop-infrastructure:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+
+      - name: Stop EC2 Instance
+        shell: bash
+        run: |
+          STATE=$(aws ec2 describe-instances \
+            --instance-ids "${{ vars.EC2_INSTANCE_ID }}" \
+            --query 'Reservations[0].Instances[0].State.Name' \
+            --output text)
+
+          if [ "$STATE" = "running" ]; then
+            aws ec2 stop-instances \
+              --instance-ids "${{ vars.EC2_INSTANCE_ID }}"
+
+            aws ec2 wait instance-stopped \
+              --instance-ids "${{ vars.EC2_INSTANCE_ID }}"
+          elif [ "$STATE" = "stopped" ]; then
+            echo "EC2 is already stopped."
+          else
+            echo "Unexpected EC2 state: $STATE"
+            exit 1
+          fi
+
+      - name: Stop RDS PostgreSQL
+        shell: bash
+        run: |
+          STATUS=$(aws rds describe-db-instances \
+            --db-instance-identifier "${{ vars.RDS_DB_INSTANCE_IDENTIFIER }}" \
+            --query 'DBInstances[0].DBInstanceStatus' \
+            --output text)
+
+          if [ "$STATUS" = "available" ]; then
+            aws rds stop-db-instance \
+              --db-instance-identifier "${{ vars.RDS_DB_INSTANCE_IDENTIFIER }}"
+          elif [ "$STATUS" = "stopped" ]; then
+            echo "RDS is already stopped."
+          else
+            echo "Unexpected RDS state: $STATUS"
+            exit 1
+          fi
+
+      - name: Shutdown Complete
+        run: echo "EC2 and RDS shutdown commands completed."

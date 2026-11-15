@@ -1,5 +1,5 @@
 
-name: Start Hussain Masaji Infrastructure
+name: Start People Counting Infrastructure
 
 on:
   workflow_dispatch:

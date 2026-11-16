@@ -10,58 +10,123 @@ permissions:
 
 jobs:
   start-infrastructure:
+    name: Start EC2 and RDS
     runs-on: ubuntu-latest
 
     steps:
+      # Step 1: Authenticate with AWS using GitHub OIDC
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ap-south-1
+          aws-region: ${{ vars.AWS_REGION }}
 
+      # Step 2: Start RDS PostgreSQL
       - name: Start RDS PostgreSQL
         shell: bash
+        env:
+          DB_IDENTIFIER: ${{ vars.RDS_DB_INSTANCE_IDENTIFIER }}
         run: |
+          if [ -z "$DB_IDENTIFIER" ]; then
+            echo "RDS DB identifier is missing."
+            exit 1
+          fi
+
           STATUS=$(aws rds describe-db-instances \
-            --db-instance-identifier "${{ vars.RDS_DB_INSTANCE_IDENTIFIER }}" \
+            --db-instance-identifier "$DB_IDENTIFIER" \
             --query 'DBInstances[0].DBInstanceStatus' \
             --output text)
 
+          echo "Current RDS status: $STATUS"
+
           if [ "$STATUS" = "stopped" ]; then
             aws rds start-db-instance \
-              --db-instance-identifier "${{ vars.RDS_DB_INSTANCE_IDENTIFIER }}"
+              --db-instance-identifier "$DB_IDENTIFIER"
+
+            echo "RDS startup initiated."
+
           elif [ "$STATUS" = "available" ]; then
             echo "RDS is already available."
+
+          elif [ "$STATUS" = "starting" ]; then
+            echo "RDS is already starting."
+
           else
             echo "Unexpected RDS state: $STATUS"
             exit 1
           fi
 
+      # Step 3: Wait until RDS is ready
       - name: Wait for RDS Availability
+        env:
+          DB_IDENTIFIER: ${{ vars.RDS_DB_INSTANCE_IDENTIFIER }}
         run: |
           aws rds wait db-instance-available \
-            --db-instance-identifier "${{ vars.RDS_DB_INSTANCE_IDENTIFIER }}"
+            --db-instance-identifier "$DB_IDENTIFIER"
 
+          echo "RDS PostgreSQL is now available."
+
+      # Step 4: Start EC2
       - name: Start EC2 Instance
         shell: bash
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
         run: |
+          if [ -z "$INSTANCE_ID" ]; then
+            echo "EC2 instance ID is missing."
+            exit 1
+          fi
+
           STATE=$(aws ec2 describe-instances \
-            --instance-ids "${{ vars.EC2_INSTANCE_ID }}" \
+            --instance-ids "$INSTANCE_ID" \
             --query 'Reservations[0].Instances[0].State.Name' \
             --output text)
 
+          echo "Current EC2 state: $STATE"
+
           if [ "$STATE" = "stopped" ]; then
             aws ec2 start-instances \
-              --instance-ids "${{ vars.EC2_INSTANCE_ID }}"
+              --instance-ids "$INSTANCE_ID"
 
-            aws ec2 wait instance-running \
-              --instance-ids "${{ vars.EC2_INSTANCE_ID }}"
+            echo "EC2 startup initiated."
+
           elif [ "$STATE" = "running" ]; then
             echo "EC2 is already running."
+
+          elif [ "$STATE" = "pending" ]; then
+            echo "EC2 is already starting."
+
           else
             echo "Unexpected EC2 state: $STATE"
             exit 1
           fi
 
+      # Step 5: Wait until EC2 is running
+      - name: Wait for EC2 Startup
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          aws ec2 wait instance-running \
+            --instance-ids "$INSTANCE_ID"
+
+          echo "EC2 instance is now running."
+
+      # Step 6: Verify EC2 health
+      - name: Verify EC2 Instance Health
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          aws ec2 wait instance-status-ok \
+            --instance-ids "$INSTANCE_ID"
+
+          echo "EC2 instance status checks passed."
+
+      # Step 7: Complete
       - name: Startup Complete
-        run: echo "RDS and EC2 startup commands completed."
+        run: |
+          echo "================================"
+          echo "People Counting Infrastructure"
+          echo "Startup completed successfully!"
+          echo "RDS: Available"
+          echo "EC2: Running and healthy"
+          echo "================================"

@@ -118,7 +118,19 @@
       "last30days": "آخر 30 يوماً",
       "thisMonth": "هذا الشهر",
       "custom": "مخصص"
-    }
+    },
+    "regionAnalytics": "تحليلات المناطق",
+    "regionAnalyticsDesc": "الزوار ومدة البقاء لكل منطقة في النطاق الزمني المحدد.",
+    "noRegionData": "لا توجد بيانات للمناطق في النطاق الزمني المحدد.",
+    "region": "المنطقة",
+    "regionVisitors": "الزوار",
+    "peakOccupancy": "أعلى إشغال",
+    "avgDwell": "متوسط البقاء",
+    "minDwell": "أقل مدة بقاء",
+    "maxDwell": "أطول مدة بقاء",
+    "regionAgeDistribution": "توزيع الأعمار في المناطق",
+    "regionAgeDistributionDesc": "الفئات العمرية للزوار الذين بقوا في المناطق المحددة.",
+    "regionAgeDistNote": "بناءً على {{count}} زائر مصنّف في المناطق."
   },
   "overview": {
     "goodMorning": "صباح الخير",
@@ -283,8 +295,6 @@
     "metricIndividualVsGroup": "أفراد مقابل مجموعات",
     "metric": "المقياس",
     "count": "العدد",
-    "countingLine": "خط العد",
-    "allLines": "جميع الخطوط",
     "recentReadings": "أحدث قراءات قاعدة البيانات",
     "recentReadingsDesc": "أحدث السجلات مع الطابع الزمني وبيانات نشاط المتجر.",
     "records": "سجل",

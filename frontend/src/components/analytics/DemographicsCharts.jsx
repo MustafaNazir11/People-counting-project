@@ -203,8 +203,9 @@ export function GenderDistribution({ totals, loading }) {
 }
 
 // ─── Age Distribution ─────────────────────────────────────────────────────────
-export function AgeDistribution({ ageDist, loading }) {
+export function AgeDistribution({ ageDist, loading, title, description, countLabel, note }) {
   const { t } = useTranslation()
+  countLabel ??= t('analytics.entries')
   const [chartView, setChartView] = useState('pie')
 
   const buckets = AGE_BUCKET_KEYS.map((key, i) => ({
@@ -221,8 +222,8 @@ export function AgeDistribution({ ageDist, loading }) {
   return (
     <section className="rounded-2xl border border-[#ebebeb] bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
       <SectionHeading
-        title={t('analytics.ageDistribution')}
-        description={t('analytics.ageDistributionDesc')}
+        title={title ?? t('analytics.ageDistribution')}
+        description={description ?? t('analytics.ageDistributionDesc')}
         action={
           <div className="flex gap-0.5 rounded-lg border border-[#ebebeb] bg-[#fafafa] p-0.5">
             {[
@@ -273,7 +274,7 @@ export function AgeDistribution({ ageDist, loading }) {
             <div className="mb-2 flex items-center gap-3 border-b border-[#ebebeb] pb-2">
               <span className="h-2.5 w-2.5 shrink-0 opacity-0" aria-hidden="true" />
               <span className="min-w-0 flex-1 text-xs font-semibold uppercase tracking-wide text-[#8f8f8f]">{t('analytics.ageGroup')}</span>
-              <span className="w-12 text-right text-xs font-semibold uppercase tracking-wide text-[#8f8f8f]">{t('analytics.entries')}</span>
+              <span className="w-12 text-right text-xs font-semibold uppercase tracking-wide text-[#8f8f8f]">{countLabel}</span>
               <span className="w-10 text-right text-xs font-semibold uppercase tracking-wide text-[#8f8f8f]">%</span>
             </div>
             <div className="flex flex-col gap-2.5">
@@ -297,7 +298,7 @@ export function AgeDistribution({ ageDist, loading }) {
               <CartesianGrid stroke="#f2f2f2" vertical={false} />
               <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 10 }} angle={-20} textAnchor="end" height={52} label={{ value: t('analytics.ageGroup'), position: 'insideBottom', offset: -20, fill: '#4d4d4d', fontSize: 12, fontWeight: 500 }} />
               <YAxis tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 10 }} tickFormatter={(v) => v >= 1000 ? `${arNum((v / 1000).toFixed(1))}k` : arNum(v)} allowDecimals={false} width={48} domain={hasData ? [0, 'auto'] : [0, 10]} label={{ value: t('analytics.visitorCount'), angle: -90, position: 'insideLeft', offset: 10, fill: '#4d4d4d', fontSize: 12, fontWeight: 500 }} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(v) => [arNum(v), t('analytics.entries')]} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(v) => [arNum(v), countLabel]} />
               <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={48}>
                 {buckets.map((entry) => <Cell key={entry.key} fill={entry.color} />)}
               </Bar>
@@ -307,7 +308,7 @@ export function AgeDistribution({ ageDist, loading }) {
       )}
 
       {hasData && !loading && (
-        <p className="mt-4 text-xs text-[#8f8f8f]">{t('analytics.ageDistNote', { count: arNum(total) })}</p>
+        <p className="mt-4 text-xs text-[#8f8f8f]">{note ? note(arNum(total)) : t('analytics.ageDistNote', { count: arNum(total) })}</p>
       )}
     </section>
   )

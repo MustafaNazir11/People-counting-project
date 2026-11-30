@@ -5,15 +5,15 @@ import os
 import secrets
 import base64
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from sqlalchemy import select, desc, update
+from sqlalchemy import select, desc, update, func, cast, Numeric
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert, aggregate_order_by
 from app.database import AsyncSessionLocal
 from app.models import (
     Sensor, Store, UserStoreAccess, SensorLineReading, Organization,
-    SensorConfiguration, SensorDeviceInfo,
+    SensorConfiguration, SensorDeviceInfo, SensorRegionReading,
 )
 from app.auth.dependencies import get_current_user
 from app.services.vs125_service import (
@@ -500,6 +500,86 @@ async def get_vs125_readings(
     }
 
 
+@router.get("/regions")
+async def get_vs125_region_summary(
+    start_date: date = Query(...),
+    end_date: date = Query(...),
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Per-region totals for the date range (UTC days), aggregated in SQL."""
+    if end_date < start_date:
+        raise HTTPException(status_code=400, detail="end_date must be on or after start_date")
 
+    R = SensorRegionReading
+    periodic = R.report_type == "periodic"
+    has_dwell = periodic & R.avg_dwell_s.is_not(None)
+    # Postgres arrays are 1-indexed; dwell_age_count follows _AGE_BUCKET_ORDER.
+    age_sums = [
+        func.coalesce(func.sum(R.dwell_age_count[i]).filter(periodic), 0).label(f"age_{i}")
+        for i in range(1, 9)
+    ]
+    query = (
+        select(
+            Store.id.label("store_id"),
+            Store.name.label("store_name"),
+            R.sensor_id.label("sensor_id"),
+            R.region_uuid.label("region_uuid"),
+            # Latest name in range; MAX() would pick the alphabetically last after a rename.
+            func.array_agg(aggregate_order_by(R.region_name, R.recorded_at.desc()))[1].label("region_name"),
+            func.coalesce(func.sum(R.dwell_count).filter(periodic), 0).label("visitors"),
+            func.coalesce(func.sum(R.dwell_count_male).filter(periodic), 0).label("visitors_male"),
+            func.coalesce(func.sum(R.dwell_count_female).filter(periodic), 0).label("visitors_female"),
+            func.max(R.current_total).label("peak_occupancy"),
+            # Weighted by dwell_count; numeric cast avoids bigint/bigint truncation.
+            (
+                cast(func.sum(R.avg_dwell_s * R.dwell_count).filter(has_dwell), Numeric)
+                / func.nullif(func.sum(R.dwell_count).filter(has_dwell), 0)
+            ).label("avg_dwell_s"),
+            func.max(R.max_dwell_s).filter(periodic).label("max_dwell_s"),
+            func.min(R.min_dwell_s).filter(has_dwell & (R.dwell_count > 0)).label("min_dwell_s"),
+            *age_sums,
+        )
+        .join(Sensor, Sensor.id == R.sensor_id)
+        .join(Store, Store.id == Sensor.store_id)
+        .where(
+            Store.organization_id == current_user["organization_id"],
+            Store.is_active.is_(True),
+            Sensor.is_enabled.is_(True),
+            R.recorded_at >= datetime.combine(start_date, time.min, tzinfo=timezone.utc),
+            R.recorded_at < datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=timezone.utc),
+        )
+        # stores.id is the PK, so Postgres allows selecting Store.name without grouping by it.
+        .group_by(Store.id, R.sensor_id, R.region_uuid)
+    )
+    if current_user["role"] != "org_admin":
+        query = query.where(
+            Store.id.in_(
+                select(UserStoreAccess.store_id).where(UserStoreAccess.user_id == current_user["id"])
+            )
+        )
 
-
+    rows = (await db.execute(query)).mappings().all()
+    return {
+        "count": len(rows),
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+        "regions": [
+            {
+                "store_id": r["store_id"],
+                "store_name": r["store_name"],
+                "sensor_id": r["sensor_id"],
+                "region_uuid": r["region_uuid"],
+                "region_name": r["region_name"],
+                "visitors": int(r["visitors"]),
+                "visitors_male": int(r["visitors_male"]),
+                "visitors_female": int(r["visitors_female"]),
+                "peak_occupancy": r["peak_occupancy"] or 0,
+                "avg_dwell_s": None if r["avg_dwell_s"] is None else round(float(r["avg_dwell_s"])),
+                "max_dwell_s": r["max_dwell_s"],
+                "min_dwell_s": r["min_dwell_s"],
+                "age_dist": [int(r[f"age_{i}"]) for i in range(1, 9)],
+            }
+            for r in rows
+        ],
+    }

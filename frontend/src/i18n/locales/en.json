@@ -118,7 +118,19 @@
       "last30days": "Last 30 days",
       "thisMonth": "This month",
       "custom": "Custom"
-    }
+    },
+    "regionAnalytics": "Region Analytics",
+    "regionAnalyticsDesc": "Visitors and dwell time per region (zone) in the selected date range.",
+    "noRegionData": "No region data in the selected date range.",
+    "region": "Region",
+    "regionVisitors": "Visitors",
+    "peakOccupancy": "Peak Occupancy",
+    "avgDwell": "Avg Dwell",
+    "minDwell": "Min Dwell",
+    "maxDwell": "Max Dwell",
+    "regionAgeDistribution": "Region Age Distribution",
+    "regionAgeDistributionDesc": "Age groups of visitors who dwelled in the selected regions.",
+    "regionAgeDistNote": "Based on {{count}} classified region visitors."
   },
   "overview": {
     "goodMorning": "Good morning",
@@ -283,8 +295,6 @@
     "metricIndividualVsGroup": "Individual vs Group",
     "metric": "Metric",
     "count": "Count",
-    "countingLine": "Counting line",
-    "allLines": "All lines",
     "recentReadings": "Recent database readings",
     "recentReadingsDesc": "Latest records with timestamp and store activity data.",
     "records": "records",

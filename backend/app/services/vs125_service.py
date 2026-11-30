@@ -16,6 +16,7 @@ from app.models import (
     SensorDeviceInfo,
     SensorIngestCredential,
     SensorLineReading,
+    SensorRegionReading,
 )
 
 
@@ -24,6 +25,11 @@ import logging
 router = APIRouter(prefix="/vs125", tags=["VS125"])
 
 logger = logging.getLogger(__name__)
+
+_AGE_BUCKET_ORDER = [
+        "age_4_12", "age_13_18", "age_19_27", "age_28_35",
+        "age_36_45", "age_46_55", "age_gt_55", "age_unknown",
+    ]
 
 def hash_ingest_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -381,7 +387,100 @@ async def ingest_readings(
         raise
     return result.rowcount or 0
 
+def _int(v: Any) -> int:
+    if isinstance(v, bool):
+        return 0
+    try:
+        return max(0, int(v))
+    except (TypeError, ValueError):
+        return 0
 
+
+def _by_uuid(items: Any) -> dict[str, dict]:
+    if not isinstance(items, list):
+        return {}
+    return {
+        i["region_uuid"].strip(): i
+        for i in items
+        if isinstance(i, dict) and isinstance(i.get("region_uuid"), str) and i["region_uuid"].strip()
+    }
+
+
+def _age_list(entries: Any, pick) -> list[int]:
+    found = {
+        e["range"]: pick(e)
+        for e in entries or []
+        if isinstance(e, dict) and isinstance(e.get("range"), str)
+    }
+    return [found.get(r, 0) for r in _AGE_BUCKET_ORDER]
+
+
+async def ingest_region_report(db: AsyncSession, sensor_id: int, data: dict[str, Any]) -> int:
+    received_at = datetime.now(timezone.utc)
+    time_info = data.get("time_info") or {}
+    region_data = data.get("region_data")
+    trigger_data = data.get("region_trigger_data")
+
+    if isinstance(region_data, dict):
+        report_type = "periodic"
+        period_start = _report_datetime(time_info.get("start_time"), "start_time", received_at)
+        recorded_at = _report_datetime(time_info.get("end_time"), "end_time", received_at)
+        counts = _by_uuid(region_data.get("region_count_data"))
+        dwell = _by_uuid(region_data.get("continuous_dwell_time_period_data"))
+    elif isinstance(trigger_data, dict):
+        report_type = "trigger"
+        period_start = None
+        recorded_at = _report_datetime(time_info.get("time"), "time", received_at)
+        counts = _by_uuid(trigger_data.get("region_count_data"))
+        dwell = {}
+    else:
+        return 0
+
+    rows = []
+    for uuid in counts.keys() | dwell.keys():
+        c, d = counts.get(uuid, {}), dwell.get(uuid, {})
+        src = c or d
+        total = c.get("total") or {}
+        dc = (d.get("dwell_count") or {}).get("total") or {}
+        dwell_s = lambda k: _int((d.get(k) or {}).get("normal")) if d else None
+
+        row = {
+            "sensor_id": sensor_id,
+            "report_type": report_type,
+            "region_id": _int(src.get("region")),
+            "region_name": str(src.get("region_name") or "").strip() or uuid,
+            "region_uuid": uuid,
+            "current_total": _int(total.get("current_total")),
+            "current_male": _int(total.get("current_male")),
+            "current_female": _int(total.get("current_female")),
+            "age_dist": _age_list(c.get("total_age"), lambda e: _int(e.get("current_total"))),
+            "dwell_count": _int(dc.get("total")),
+            "dwell_count_male": _int(dc.get("male")),
+            "dwell_count_female": _int(dc.get("female")),
+            "avg_dwell_s": dwell_s("avg_dwell_s"),
+            "max_dwell_s": dwell_s("max_dwell_s"),
+            "min_dwell_s": dwell_s("min_dwell_s"),
+            "dwell_age_count": _age_list(d.get("total_age"), lambda e: _int((e.get("count") or {}).get("total"))) if d else None,
+            "dwell_age_avg_s": _age_list(d.get("total_age"), lambda e: _int(e.get("avg_dwell_s"))) if d else None,
+            "is_retransmission": data.get("isRetransmission") is True,
+            "period_start_at": period_start,
+            "recorded_at": recorded_at,
+            "received_at": received_at,
+        }
+        # Same rule as lines: skip empty minutes. Trigger rows are always kept,
+        # so the moment a zone empties out is still recorded.
+        if report_type == "periodic" and row["current_total"] == 0 and row["dwell_count"] == 0:
+            continue
+        rows.append(row)
+
+    if not rows:
+        return 0
+    stmt = insert(SensorRegionReading).values(rows).on_conflict_do_nothing(
+        constraint="uq_sensor_region_reading"
+    )
+    result = await db.execute(stmt)
+    return result.rowcount or 0
+    
 def constant_time_token_matches(provided: str, expected: str | None) -> bool:
     return bool(
         expected
@@ -507,10 +606,10 @@ def _normalize_device_line(
     female_out += max(0, (_read_count(total, "out", suffix=suffix))  - male_out - female_out)
 
 
-    _AGE_BUCKET_ORDER = [
-        "age_4_12", "age_13_18", "age_19_27", "age_28_35",
-        "age_36_45", "age_46_55", "age_gt_55", "age_unknown",
-    ]
+    # _AGE_BUCKET_ORDER = [
+    #     "age_4_12", "age_13_18", "age_19_27", "age_28_35",
+    #     "age_36_45", "age_46_55", "age_gt_55", "age_unknown",
+    # ]
     age_dist = [0] * 8
     total_age = line.get("total_age")
     if isinstance(total_age, list):

@@ -302,6 +302,44 @@ class SensorLineReading(Base):
         ),
     )
 
+class SensorRegionReading(Base):
+    __tablename__ = "sensor_region_readings"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    sensor_id: Mapped[int] = mapped_column(ForeignKey("sensors.id"), nullable=False)
+    region_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    region_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    region_uuid: Mapped[str] = mapped_column(String(100), nullable=False)
+    current_total: Mapped[int] = mapped_column(Integer, nullable=False)
+    current_male: Mapped[int] = mapped_column(Integer, nullable=False)
+    current_female: Mapped[int] = mapped_column(Integer, nullable=False)
+    age_dist: Mapped[list[int]] = mapped_column(ARRAY(Integer), nullable=False, default=lambda: [0] * 8)
+    is_retransmission: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+    report_type: Mapped[str] = mapped_column(String(20), nullable=False, default="periodic", server_default="periodic")
+    period_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dwell_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    dwell_count_male: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    dwell_count_female: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    avg_dwell_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_dwell_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    min_dwell_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    dwell_age_count: Mapped[list[int] | None] = mapped_column(ARRAY(Integer), nullable=True)
+    dwell_age_avg_s: Mapped[list[int] | None] = mapped_column(ARRAY(Integer), nullable=True)
+
+    __table_args__ = (
+        Index("ix_region_sensor_recorded", "sensor_id", "recorded_at"),
+        UniqueConstraint(
+            "sensor_id",
+            "region_uuid",
+            "report_type",
+            "recorded_at",
+            name="uq_sensor_region_reading",
+        ),
+    )
 
 class SensorDeviceInfo(Base):
     __tablename__ = "sensor_device_info"

@@ -21,6 +21,7 @@ from app.services.vs125_service import (
     ingest_readings,
     resolve_ingest_sensor_id,
     ingest_device_report,
+    ingest_region_report
 )
 from app.services.midnight_reset import run_midnight_reset
 
@@ -290,6 +291,7 @@ async def vs125_device_webhook(request: Request):
                 config_saved = True
 
             counts = await ingest_device_report(db, sensor_id, data)
+            region_saved = await ingest_region_report(db, sensor_id, data)
 
             # Mark the sensor online and refresh its last-seen metadata.
             sensor_updates = {
@@ -340,6 +342,7 @@ async def vs125_device_webhook(request: Request):
     return {
         **counts,
         "sensor_id": sensor_id,
+        "region_records_saved": region_saved,
         "device_info_saved": device_saved,
         "configuration_saved": config_saved,
     }

@@ -91,7 +91,7 @@ export default function App() {
       ) : activePage === 'Reports' ? (
         <Reports token={auth.token} onOpenAnalytics={() => setActivePage('Analytics')} />
       ) : (
-        <Overview />
+        <Overview token={auth.token} />
       )}
     </DashboardLayout>
   )

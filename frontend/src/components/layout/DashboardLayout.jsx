@@ -9,8 +9,8 @@ export default function DashboardLayout({
   children,
 }) {
   return (
-    <div className="flex min-h-screen bg-[#fafafa]">
-      <div className="hidden md:block">
+    <div className="flex min-h-screen">
+      <div className="hidden bg-navy md:block">
         <Sidebar activePage={activePage} setActivePage={setActivePage} />
       </div>
 

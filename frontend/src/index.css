@@ -1,16 +1,70 @@
 @import "tailwindcss";
 
-/* Tokens from DESIGN.md */
+/* ── Design tokens: Premium Retail (ivory · midnight navy · champagne gold) ──
+   Every colour in the app resolves to one of these. Change a value here, not in pages. */
 @theme {
-  /* Flip7 palette (flip7-card-game-DESIGN.md) */
-  --color-teal: #2BA8A2;
-  --color-teal-dark: #1E8C86;
-  --color-teal-bg: #E8F6F5;
-  --color-gold: #FFD23F;
-  --color-gold-dark: #E6B800;
-  --color-coral: #EF6C4A;
-  --color-cream: #FFF8E7;
-  --color-sky: #5DADE2;
+  /* Brand */
+  --color-navy: #17263C;          /* sidebar, primary buttons, entries */
+  --color-navy-hover: #22344F;
+  --color-gold: #C6A15B;          /* champagne: active nav, peaks, key highlights (sparingly) */
+  --color-gold-dark: #A8853F;
+  --color-gold-soft: #F6EEDD;
+  --color-gold-line: #E8D6B0;
+  --color-blue: #526B91;          /* dusty blue: secondary accent, links, focus */
+  --color-blue-soft: #E6EBF2;
+  --color-blue-line: #C9D3E2;
+  --color-blue-grey: #AEB9C9;     /* historical comparison */
+  --color-terracotta: #D97965;    /* exits */
+  --color-terracotta-dark: #B65C49;
+  --color-terracotta-soft: #F8E6E1;
+
+  /* Text */
+  --color-ink: #253247;           /* headings, primary text */
+  --color-body: #4E5A6B;          /* strong secondary text */
+  --color-muted: #788394;         /* secondary text */
+  --color-faint: #A7AFBB;         /* placeholders, disabled */
+
+  /* Surfaces & lines */
+  --color-canvas: #F5F1E8;        /* warm ivory page */
+  --color-surface: #FFFFFF;       /* cards */
+  --color-ivory: #FBF8F2;         /* inputs, tooltips, highlighted card */
+  --color-subtle: #FAF8F3;        /* hover rows, inset wells */
+  --color-sand: #F1ECE2;          /* icon chips, pressed states */
+  --color-line: #E7E2D8;
+  --color-line-strong: #D6CFC0;
+
+  /* Status (restrained) */
+  --color-success: #3F7D5C;
+  --color-success-dark: #2F5F45;
+  --color-success-soft: #E7F0EA;
+  --color-success-line: #C5DCCD;
+  --color-danger: #B3423A;
+  --color-warning-dark: #8A6420;
+
+  /* Stock Tailwind ladders remapped so slate/emerald/red/… classes follow the theme */
+  --color-slate-50: #FAF8F3;
+  --color-slate-100: #F3EFE7;
+  --color-slate-200: #E7E2D8;
+  --color-slate-300: #D6CFC0;
+  --color-slate-400: #A7AFBB;
+  --color-slate-500: #788394;
+  --color-slate-600: #5B6677;
+  --color-slate-700: #3E4A5C;
+  --color-slate-800: #2C384B;
+  --color-slate-900: #253247;
+  --color-slate-950: #17263C;
+  --color-emerald-50: #E7F0EA;
+  --color-emerald-500: #4E9A72;
+  --color-emerald-700: #2F6B4C;
+  --color-rose-700: #A84A3A;
+  --color-red-50: #FBEFEC;
+  --color-red-200: #EBC7BF;
+  --color-red-700: #9E3B31;
+  --color-red-800: #8A3229;
+  --color-amber-50: #F8F1E2;
+  --color-amber-500: #C6A15B;
+  --color-amber-700: #8A6420;
+
   --font-sans: Geist, "IBM Plex Sans Arabic", Inter, Arial, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -24,23 +78,31 @@ body {
   min-width: 320px;
   min-height: 100vh;
   font-family: var(--font-sans);
-  background: #EFF8F7;
-  color: #1F3B3A;
+  background: var(--color-canvas);
+  color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
 }
 
 @layer components {
-  /* Flip7 card: white surface, ink hairline, small neutral shadow */
+  /* White card, warm hairline, very soft shadow */
   .card {
-    @apply min-w-0 rounded-2xl border border-[#1F3B3A]/8 bg-white p-5 shadow-[0_1px_2px_rgba(31,59,58,0.06)] sm:p-6;
+    @apply min-w-0 rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(23,38,60,0.04),0_4px_16px_-8px_rgba(23,38,60,0.08)] sm:p-6;
   }
   /* section group label */
   .eyebrow {
-    @apply text-sm font-medium text-[#3F5F5C];
+    @apply text-sm font-medium text-body;
   }
-  /* solid gold CTA */
-  .btn-gold {
-    @apply inline-flex items-center gap-2 rounded-lg bg-[#FFD23F] px-4 text-sm font-medium text-[#1F3B3A] transition-[background-color,transform] duration-150 ease-out hover:bg-[#E6B800] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2BA8A2];
+  .btn-primary,
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  /* navy primary */
+  .btn-primary {
+    @apply bg-navy text-white hover:bg-navy-hover;
+  }
+  /* white secondary */
+  .btn-secondary {
+    @apply border border-line bg-surface text-ink hover:border-line-strong hover:bg-subtle;
   }
 }
 

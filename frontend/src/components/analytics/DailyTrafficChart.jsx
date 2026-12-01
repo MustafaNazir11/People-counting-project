@@ -31,8 +31,8 @@ export default function DailyTrafficChart({ data, loading, startDate, endDate })
   const seriesName = (name) => name === 'entries' ? t('analytics.entries') : t('analytics.exits')
   const sharedXAxis = <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} interval="preserveStartEnd" minTickGap={16} />
   const sharedYAxis = <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} width={44} allowDecimals={false} />
-  const sharedTooltip = <Tooltip contentStyle={tooltipStyle} cursor={chartType === 'bar' ? { fill: '#EFF8F7' } : { stroke: '#D6EEEC' }} labelStyle={{ color: '#3F5F5C', fontWeight: 500, marginBottom: 4 }} formatter={(value, name) => [arNum(value), seriesName(name)]} />
-  const sharedLegend = <Legend align="right" verticalAlign="top" iconType="circle" iconSize={8} height={32} formatter={seriesName} wrapperStyle={{ fontSize: 12, color: '#6B8A87' }} />
+  const sharedTooltip = <Tooltip contentStyle={tooltipStyle} cursor={chartType === 'bar' ? { fill: '#FAF8F3' } : { stroke: '#E7E2D8' }} labelStyle={{ color: '#4E5A6B', fontWeight: 500, marginBottom: 4 }} formatter={(value, name) => [arNum(value), seriesName(name)]} />
+  const sharedLegend = <Legend align="right" verticalAlign="top" iconType="circle" iconSize={8} height={32} formatter={seriesName} wrapperStyle={{ fontSize: 12, color: '#788394' }} />
   const margin = { top: 0, right: 8, left: 0, bottom: 0 }
 
   return (
@@ -56,14 +56,14 @@ export default function DailyTrafficChart({ data, loading, startDate, endDate })
           <ResponsiveContainer width="100%" height="100%">
             {chartType === 'bar' ? (
               <BarChart data={data} margin={margin} barGap={2}>
-                <CartesianGrid stroke="#E8F6F5" vertical={false} />
+                <CartesianGrid stroke="#F1ECE2" vertical={false} />
                 {sharedXAxis}{sharedYAxis}{sharedTooltip}{sharedLegend}
                 <Bar dataKey="entries" name="entries" fill={ENTRY_COLOR} radius={[4, 4, 0, 0]} maxBarSize={24} />
                 <Bar dataKey="exits"   name="exits"   fill={EXIT_COLOR}  radius={[4, 4, 0, 0]} maxBarSize={24} />
               </BarChart>
             ) : (
               <LineChart data={data} margin={margin}>
-                <CartesianGrid stroke="#E8F6F5" vertical={false} />
+                <CartesianGrid stroke="#F1ECE2" vertical={false} />
                 {sharedXAxis}{sharedYAxis}{sharedTooltip}{sharedLegend}
                 <Line type="monotone" dataKey="exits"   name="exits"   stroke={EXIT_COLOR}  strokeWidth={1.5} strokeDasharray="4 4" dot={false} activeDot={{ r: 4, strokeWidth: 0 }} />
                 <Line type="monotone" dataKey="entries" name="entries" stroke={ENTRY_COLOR} strokeWidth={2}   dot={false} activeDot={{ r: 4, strokeWidth: 0 }} />
@@ -72,7 +72,7 @@ export default function DailyTrafficChart({ data, loading, startDate, endDate })
           </ResponsiveContainer>
         </div>
       ) : (
-        <div className="flex h-[360px] items-center justify-center rounded-lg border border-dashed border-[#D6EEEC] text-sm text-[#6B8A87]">
+        <div className="flex h-[360px] items-center justify-center rounded-lg border border-dashed border-line text-sm text-muted">
           {loading ? t('analytics.loadingReadings') : t('analytics.noDatesAvailable')}
         </div>
       )}

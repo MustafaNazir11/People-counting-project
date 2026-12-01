@@ -24,11 +24,11 @@ import { useTranslation } from 'react-i18next'
 import { arNum } from '../../utils/arNum'
 import {
   AGE_BUCKET_KEYS,
-  ENTRY_COLOR,
   FEMALE_COLOR,
   GENDER_PIE_COLORS,
   MALE_COLOR,
   NEUTRAL_FILL,
+  PEAK_COLOR,
   axisTick,
   kFormat,
   tooltipStyle,
@@ -56,17 +56,17 @@ function FemaleSilhouette() {
 // ─── Shared view toggle ───────────────────────────────────────────────────────
 export function ViewToggle({ value, onChange, options }) {
   return (
-    <div className="flex gap-1 rounded-lg border border-[#D6EEEC] bg-[#E8F6F5] p-1">
+    <div className="flex gap-1 rounded-lg border border-line bg-sand p-1">
       {options.map(({ key, icon: Icon, label }) => (
         <button
           key={key}
           type="button"
           onClick={() => onChange(key)}
           aria-pressed={value === key}
-          className={`flex h-7 items-center gap-1.5 rounded px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#2BA8A2] ${
+          className={`flex h-7 items-center gap-1.5 rounded px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-blue ${
             value === key
-              ? 'bg-white text-[#1F3B3A] shadow-[0_1px_2px_rgba(31,59,58,0.08)]'
-              : 'text-[#6B8A87] hover:text-[#3F5F5C]'
+              ? 'bg-white text-ink shadow-[0_1px_2px_rgba(23,38,60,0.08)]'
+              : 'text-muted hover:text-body'
           }`}
         >
           <Icon size={14} strokeWidth={1.5} aria-hidden="true" />
@@ -83,9 +83,9 @@ function EmptyRing({ height }) {
     <div className="flex items-center justify-center" style={{ height }}>
       <div className="relative flex items-center justify-center">
         <svg width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">
-          <circle cx="60" cy="60" r="46" fill="none" stroke="#D6EEEC" strokeWidth="16" />
+          <circle cx="60" cy="60" r="46" fill="none" stroke="#E7E2D8" strokeWidth="16" />
         </svg>
-        <p className="absolute text-xs text-[#9AB3B0]">{t('common.noData')}</p>
+        <p className="absolute text-xs text-faint">{t('common.noData')}</p>
       </div>
     </div>
   )
@@ -94,23 +94,23 @@ function EmptyRing({ height }) {
 // ─── Gender Distribution ──────────────────────────────────────────────────────
 function GenderTile({ icon: Icon, label, count, percent, color, loading, Silhouette }) {
   return (
-    <div className="flex flex-col gap-4 rounded-lg border border-[#D6EEEC] bg-[#EFF8F7] p-5">
-      <div className="flex items-center gap-2 text-sm font-medium text-[#3F5F5C]">
-        <Icon size={16} strokeWidth={1.5} className="text-[#6B8A87]" aria-hidden="true" />
+    <div className="flex flex-col gap-4 rounded-lg border border-line bg-subtle p-5">
+      <div className="flex items-center gap-2 text-sm font-medium text-body">
+        <Icon size={16} strokeWidth={1.5} className="text-muted" aria-hidden="true" />
         {label}
       </div>
       <div className="flex items-end justify-between gap-4">
         <div>
-          <p className="text-3xl font-medium tabular-nums tracking-[-0.8px] text-[#1F3B3A]">
+          <p className="text-3xl font-medium tabular-nums tracking-[-0.8px] text-ink">
             {loading ? '—' : arNum(count)}
           </p>
-          <p className="mt-1 text-sm tabular-nums text-[#6B8A87]">
+          <p className="mt-1 text-sm tabular-nums text-muted">
             {loading ? '—' : `${arNum(percent.toFixed(1))}%`}
           </p>
         </div>
         <div className="h-20 w-10 shrink-0"><Silhouette /></div>
       </div>
-      <div className="h-1 w-full overflow-hidden rounded-full bg-[#D6EEEC]">
+      <div className="h-1 w-full overflow-hidden rounded-full bg-line">
         <div className="h-full rounded-full" style={{ width: `${Math.min(100, percent)}%`, backgroundColor: color }} />
       </div>
     </div>
@@ -148,9 +148,9 @@ export function GenderDistribution({ totals, loading }) {
         <GenderTile icon={Mars}  label={t('analytics.male')}   count={maleCount}   percent={malePercent}   color={MALE_COLOR}   loading={loading} Silhouette={MaleSilhouette} />
         <GenderTile icon={Venus} label={t('analytics.female')} count={femaleCount} percent={femalePercent} color={FEMALE_COLOR} loading={loading} Silhouette={FemaleSilhouette} />
 
-        <div className="rounded-lg border border-[#D6EEEC] bg-white p-5">
+        <div className="rounded-lg border border-line bg-white p-5">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <p className="text-sm font-medium text-[#3F5F5C]">{t('analytics.genderAnalytics')}</p>
+            <p className="text-sm font-medium text-body">{t('analytics.genderAnalytics')}</p>
             <ViewToggle
               value={chartView}
               onChange={setChartView}
@@ -162,17 +162,17 @@ export function GenderDistribution({ totals, loading }) {
           </div>
 
           {loading ? (
-            <div className="flex h-[180px] items-center justify-center text-sm text-[#6B8A87]">{t('common.loading')}</div>
+            <div className="flex h-[180px] items-center justify-center text-sm text-muted">{t('common.loading')}</div>
           ) : chartView === 'bar' ? (
             <div className="h-[180px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={barData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="#E8F6F5" vertical={false} />
+                  <CartesianGrid stroke="#F1ECE2" vertical={false} />
                   <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} />
                   <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} allowDecimals={false} width={40} domain={hasData ? [0, 'auto'] : [0, 10]} />
-                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#EFF8F7' }} formatter={(v) => [arNum(v)]} />
+                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#FAF8F3' }} formatter={(v) => [arNum(v)]} />
                   <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48}>
-                    {barData.map((entry, i) => <Cell key={i} fill={hasData ? entry.color : '#D6EEEC'} />)}
+                    {barData.map((entry, i) => <Cell key={i} fill={hasData ? entry.color : '#E7E2D8'} />)}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -185,7 +185,7 @@ export function GenderDistribution({ totals, loading }) {
                     {pieData.map((_, i) => <Cell key={i} fill={GENDER_PIE_COLORS[i % GENDER_PIE_COLORS.length]} />)}
                   </Pie>
                   <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => [arNum(v), name]} />
-                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: '#6B8A87' }} />
+                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: '#788394' }} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
@@ -194,13 +194,13 @@ export function GenderDistribution({ totals, loading }) {
           )}
 
           {!loading && (
-            <p className="mt-2 text-xs text-[#6B8A87]">
+            <p className="mt-2 text-xs text-muted">
               {hasData ? t('analytics.basedOnEntries', { count: arNum(total) }) : t('analytics.noEntriesRange')}
             </p>
           )}
         </div>
       </div>
-      <p className="mt-4 text-xs text-[#6B8A87]">{t('analytics.genderPercentNote')}</p>
+      <p className="mt-4 text-xs text-muted">{t('analytics.genderPercentNote')}</p>
     </section>
   )
 }
@@ -218,7 +218,7 @@ export function AgeDistribution({ ageDist, loading, title, description, countLab
     label: t(`analytics.ageBuckets.${key}`),
     value: values[i],
     // One accent per chart: the largest age group leads, the rest stay neutral
-    color: max > 0 && values[i] === max ? ENTRY_COLOR : NEUTRAL_FILL,
+    color: max > 0 && values[i] === max ? PEAK_COLOR : NEUTRAL_FILL,
   }))
 
   const total = values.reduce((sum, v) => sum + v, 0)
@@ -244,11 +244,11 @@ export function AgeDistribution({ ageDist, loading, title, description, countLab
       />
 
       {loading ? (
-        <div className="flex h-[280px] items-center justify-center text-sm text-[#6B8A87]">{t('common.loading')}</div>
+        <div className="flex h-[280px] items-center justify-center text-sm text-muted">{t('common.loading')}</div>
       ) : !hasData ? (
         <div>
           <EmptyRing height={240} />
-          <p className="text-center text-sm text-[#6B8A87]">{t('analytics.noAgeDataRange')}</p>
+          <p className="text-center text-sm text-muted">{t('analytics.noAgeDataRange')}</p>
         </div>
       ) : chartView === 'pie' ? (
         <div className="grid items-center gap-6 lg:grid-cols-[1fr_280px]">
@@ -263,7 +263,7 @@ export function AgeDistribution({ ageDist, loading, title, description, countLab
             </ResponsiveContainer>
           </div>
           <div>
-            <div className="mb-2 flex items-center gap-3 border-b border-[#D6EEEC] pb-2 text-xs font-medium text-[#6B8A87]">
+            <div className="mb-2 flex items-center gap-3 border-b border-line pb-2 text-xs font-medium text-muted">
               <span className="w-2 shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1">{t('analytics.ageGroup')}</span>
               <span className="w-12 text-end">{countLabel}</span>
@@ -273,9 +273,9 @@ export function AgeDistribution({ ageDist, loading, title, description, countLab
               {buckets.map((b) => (
                 <div key={b.key} className="flex h-6 items-center gap-3 text-sm">
                   <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: b.color }} aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate text-[#3F5F5C]">{b.label}</span>
-                  <span className="w-12 text-end tabular-nums text-[#1F3B3A]">{arNum(b.value)}</span>
-                  <span className="w-10 text-end tabular-nums text-xs text-[#6B8A87]">{pct(b.value)}</span>
+                  <span className="min-w-0 flex-1 truncate text-body">{b.label}</span>
+                  <span className="w-12 text-end tabular-nums text-ink">{arNum(b.value)}</span>
+                  <span className="w-10 text-end tabular-nums text-xs text-muted">{pct(b.value)}</span>
                 </div>
               ))}
             </div>
@@ -285,10 +285,10 @@ export function AgeDistribution({ ageDist, loading, title, description, countLab
         <div className="h-[280px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={buckets} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke="#E8F6F5" vertical={false} />
+              <CartesianGrid stroke="#F1ECE2" vertical={false} />
               <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ ...axisTick, fontSize: 10 }} angle={-20} textAnchor="end" height={52} />
               <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} allowDecimals={false} width={44} />
-              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#EFF8F7' }} formatter={(v) => [`${arNum(v)} (${pct(v)})`, countLabel]} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#FAF8F3' }} formatter={(v) => [`${arNum(v)} (${pct(v)})`, countLabel]} />
               <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={44}>
                 {buckets.map((entry) => <Cell key={entry.key} fill={entry.color} />)}
               </Bar>
@@ -298,7 +298,7 @@ export function AgeDistribution({ ageDist, loading, title, description, countLab
       )}
 
       {hasData && !loading && (
-        <p className="mt-4 text-xs text-[#6B8A87]">{note ? note(arNum(total)) : t('analytics.ageDistNote', { count: arNum(total) })}</p>
+        <p className="mt-4 text-xs text-muted">{note ? note(arNum(total)) : t('analytics.ageDistNote', { count: arNum(total) })}</p>
       )}
     </section>
   )
@@ -320,19 +320,19 @@ export function ChildrenAnalytics({ loading, totals }) {
           { label: t('analytics.childrenEntries'), icon: ArrowDownRight, value: totals?.childrenIn  ?? 0 },
           { label: t('analytics.childrenExits'),   icon: ArrowUpRight,   value: totals?.childrenOut ?? 0 },
         ].map(({ label, icon: Icon, value }) => (
-          <div key={label} className="rounded-lg border border-[#D6EEEC] bg-[#EFF8F7] p-5">
-            <div className="flex items-center gap-2 text-sm font-medium text-[#3F5F5C]">
-              <Icon size={16} strokeWidth={1.5} className="text-[#6B8A87] rtl:-scale-x-100" aria-hidden="true" />
+          <div key={label} className="rounded-lg border border-line bg-subtle p-5">
+            <div className="flex items-center gap-2 text-sm font-medium text-body">
+              <Icon size={16} strokeWidth={1.5} className="text-muted rtl:-scale-x-100" aria-hidden="true" />
               {label}
             </div>
-            <p className="mt-3 text-3xl font-medium tabular-nums tracking-[-0.8px] text-[#1F3B3A]">
+            <p className="mt-3 text-3xl font-medium tabular-nums tracking-[-0.8px] text-ink">
               {loading ? '—' : arNum(value)}
             </p>
           </div>
         ))}
       </div>
       {!loading && !hasData && (
-        <p className="mt-4 text-sm text-[#6B8A87]">{t('analytics.noChildrenRange')}</p>
+        <p className="mt-4 text-sm text-muted">{t('analytics.noChildrenRange')}</p>
       )}
     </section>
   )
@@ -345,7 +345,7 @@ export function StoreComparisonChart({ data, loading }) {
   const emptyState = (message) => (
     <section className="card">
       <SectionHeading title={t('analytics.storeComparison')} description={t('analytics.storeComparisonDesc')} />
-      <div className="flex h-[240px] items-center justify-center rounded-lg border border-dashed border-[#D6EEEC] text-sm text-[#6B8A87]">
+      <div className="flex h-[240px] items-center justify-center rounded-lg border border-dashed border-line text-sm text-muted">
         {message}
       </div>
     </section>
@@ -360,13 +360,13 @@ export function StoreComparisonChart({ data, loading }) {
       <div className="h-[240px] w-full">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid stroke="#E8F6F5" vertical={false} />
+            <CartesianGrid stroke="#F1ECE2" vertical={false} />
             <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} />
             <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} width={44} allowDecimals={false} />
-            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#EFF8F7' }} labelStyle={{ color: '#3F5F5C', fontWeight: 500 }} formatter={(v) => [arNum(v), t('analytics.totalPeopleEntered')]} />
+            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#FAF8F3' }} labelStyle={{ color: '#4E5A6B', fontWeight: 500 }} formatter={(v) => [arNum(v), t('analytics.totalPeopleEntered')]} />
             <Bar dataKey="total" radius={[4, 4, 0, 0]} maxBarSize={56}>
               {/* data is sorted by total, so the busiest store leads */}
-              {data.map((d, i) => <Cell key={d.name} fill={i === 0 && d.total > 0 ? ENTRY_COLOR : NEUTRAL_FILL} />)}
+              {data.map((d, i) => <Cell key={d.name} fill={i === 0 && d.total > 0 ? PEAK_COLOR : NEUTRAL_FILL} />)}
             </Bar>
           </BarChart>
         </ResponsiveContainer>

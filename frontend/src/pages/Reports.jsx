@@ -25,6 +25,7 @@ import { arNum } from '../utils/arNum'
 import i18next from '../i18n'
 import useStores from '../hooks/useStores'
 import useSensors from '../hooks/useSensors'
+import { COMPARE_COLOR, ENTRY_COLOR, EXIT_COLOR, FEMALE_COLOR, MALE_COLOR } from '../components/analytics/analyticsHelpers'
 
 // ─── Festival / event configuration ────────────────────────────────────────
 // Edit dates here each year. startDate / endDate are ISO YYYY-MM-DD strings.
@@ -98,10 +99,10 @@ function formatDateShort(isoStr) {
 
 function getStatusTone(status) {
   const l = status.toLowerCase()
-  if (l.includes('peak'))   return 'bg-[#fff3d6] text-[#ab570a] border-[#f8ddb0]'
-  if (l.includes('low'))    return 'bg-[#f3f4f6] text-[#4d4d4d] border-[#e5e7eb]'
-  if (l.includes('stable')) return 'bg-[#e8f7ee] text-[#166534] border-[#bfe7cf]'
-  return 'bg-[#e8f0ff] text-[#1d4ed8] border-[#bfd5ff]'
+  if (l.includes('peak'))   return 'bg-gold-soft text-warning-dark border-gold-line'
+  if (l.includes('low'))    return 'bg-subtle text-body border-line'
+  if (l.includes('stable')) return 'bg-success-soft text-success-dark border-success-line'
+  return 'bg-blue-soft text-navy border-blue-line'
 }
 
 function quarterBounds(year, quarter) {
@@ -119,14 +120,13 @@ function downloadBlob({ blob, filename }) {
   URL.revokeObjectURL(url)
 }
 
-// Same palette as the PDF template.
-const COLORS = { entries: '#0e9f6e', exits: '#ea8a0c', blue: '#2563eb', female: '#db2777', purple: '#7c3aed', teal: '#0d9488' }
+const COLORS = { entries: ENTRY_COLOR, exits: EXIT_COLOR, blue: MALE_COLOR, female: FEMALE_COLOR, purple: MALE_COLOR, teal: ENTRY_COLOR, previous: COMPARE_COLOR }
 const AGE_BUCKETS = ['4–12', '13–18', '19–27', '28–35', '36–45', '46–55', '55+', 'Unknown']
 
 const tooltipStyle = {
   borderRadius: 12,
-  border: '1px solid #ebebeb',
-  boxShadow: '0 2px 2px rgba(0,0,0,0.04), 0 8px 16px -4px rgba(0,0,0,0.08)',
+  border: '1px solid #E7E2D8',
+  boxShadow: '0 4px 12px rgba(23,38,60,0.08)',
   fontSize: 13,
   fontFamily: 'Geist, Inter, Arial, sans-serif',
 }
@@ -135,7 +135,7 @@ const tooltipStyle = {
 
 function SegmentedControl({ options, value, onChange }) {
   return (
-    <div className="inline-flex rounded-lg border border-[#ebebeb] bg-[#fafafa] p-0.5">
+    <div className="inline-flex rounded-lg border border-line bg-subtle p-0.5">
       {options.map((opt) => (
         <button
           key={opt.value}
@@ -144,8 +144,8 @@ function SegmentedControl({ options, value, onChange }) {
           aria-pressed={value === opt.value}
           className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
             value === opt.value
-              ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
-              : 'text-[#8f8f8f] hover:text-[#4d4d4d]'
+              ? 'bg-white text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+              : 'text-muted hover:text-body'
           }`}
         >
           {opt.label}
@@ -158,14 +158,14 @@ function SegmentedControl({ options, value, onChange }) {
 function FieldRow({ label, children }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-xs font-medium text-[#8f8f8f]">{label}</span>
+      <span className="text-xs font-medium text-muted">{label}</span>
       {children}
     </label>
   )
 }
 
-const inputCls = 'h-9 rounded-lg border border-[#ebebeb] bg-white px-3 text-sm text-[#171717] outline-none focus:border-[#171717] focus:ring-1 focus:ring-[#171717]/10 disabled:bg-[#fafafa] disabled:text-[#a1a1a1] disabled:cursor-not-allowed'
-const selectCls = inputCls + ' appearance-none pr-8'
+const inputCls = 'h-9 rounded-lg border border-line bg-white px-3 text-sm text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink/10 disabled:bg-subtle disabled:text-faint disabled:cursor-not-allowed'
+const selectCls = inputCls + ' w-full appearance-none pe-8'
 
 function SelectWrapper({ value, onChange, disabled, children }) {
   return (
@@ -179,7 +179,7 @@ function SelectWrapper({ value, onChange, disabled, children }) {
       >
         {children}
       </select>
-      <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8f8f8f]" />
+      <ChevronDown size={14} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-muted" />
     </div>
   )
 }
@@ -263,8 +263,8 @@ function MetricSelector({ selected, onToggle }) {
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       {METRIC_GROUPS.map((group) => (
-        <div key={group.groupKey} className="rounded-xl border border-[#f2f2f2] bg-[#fafafa] p-4">
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#a1a1a1]">{t(`reports.${group.groupKey}`)}</p>
+        <div key={group.groupKey} className="rounded-xl border border-subtle bg-subtle p-4">
+          <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">{t(`reports.${group.groupKey}`)}</p>
           <div className="flex flex-wrap gap-2">
             {group.metrics.map((id) => {
               const active = selected.has(id)
@@ -276,8 +276,8 @@ function MetricSelector({ selected, onToggle }) {
                   aria-pressed={active}
                   className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
                     active
-                      ? 'border-[#171717] bg-[#171717] text-white'
-                      : 'border-[#ebebeb] bg-white text-[#4d4d4d] hover:border-[#d8d8d8]'
+                      ? 'border-ink bg-ink text-white'
+                      : 'border-line bg-white text-body hover:border-line'
                   }`}
                 >
                   {t(`reports.metrics.${id}`)}
@@ -341,7 +341,7 @@ function EventSelector({ eventId, eventDates, customName, onEventChange, onDates
       </div>
 
       {event && event.id !== 'custom' && (
-        <p className="text-xs text-[#8f8f8f]">
+        <p className="text-xs text-muted">
           {t('reports.presetDatesNote')}
         </p>
       )}
@@ -358,8 +358,8 @@ const comparable = (r, m) => m.previous?.readings > 0 && !r.period_status
 
 function Panel({ title, wide, children }) {
   return (
-    <div className={`rounded-2xl border border-[#ebebeb] bg-white p-4 ${wide ? 'lg:col-span-2' : ''}`}>
-      <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8f8f8f]">{title}</p>
+    <div className={`rounded-2xl border border-line bg-white p-4 ${wide ? 'lg:col-span-2' : ''}`}>
+      <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">{title}</p>
       {children}
     </div>
   )
@@ -368,11 +368,11 @@ function Panel({ title, wide, children }) {
 function HBar({ label, value, max, color, suffix }) {
   return (
     <div className="mb-2 flex items-center gap-3 text-sm">
-      <span className="w-36 shrink-0 text-[#4d4d4d]"><bdi>{label}</bdi></span>
-      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-[#f2f2f2]">
+      <span className="w-36 shrink-0 text-body"><bdi>{label}</bdi></span>
+      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-subtle">
         <div className="h-full rounded-full" style={{ width: `${max ? (100 * value) / max : 0}%`, background: color }} />
       </div>
-      <span className="w-28 shrink-0 text-end tabular-nums text-[#171717]"><bdi>{num(value)}</bdi>{suffix && <bdi>{suffix}</bdi>}</span>
+      <span className="w-28 shrink-0 text-end tabular-nums text-ink"><bdi>{num(value)}</bdi>{suffix && <bdi>{suffix}</bdi>}</span>
     </div>
   )
 }
@@ -382,9 +382,9 @@ function FootfallBars({ data, xKey, xFormat, tipFormat }) {
     <div className="h-[200px] w-full" dir="ltr">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
-          <CartesianGrid stroke="#f2f2f2" vertical={false} />
-          <XAxis dataKey={xKey} tickFormatter={xFormat} minTickGap={6} tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 11 }} />
-          <YAxis tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 11 }} width={36} allowDecimals={false} tickFormatter={arNum} />
+          <CartesianGrid stroke="#FAF8F3" vertical={false} />
+          <XAxis dataKey={xKey} tickFormatter={xFormat} minTickGap={6} tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} />
+          <YAxis tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} width={36} allowDecimals={false} tickFormatter={arNum} />
           <Tooltip contentStyle={tooltipStyle} formatter={(v) => [arNum(v)]} labelFormatter={tipFormat} />
           <Bar dataKey="entries" fill={COLORS.blue} radius={[4, 4, 0, 0]} maxBarSize={36} />
         </BarChart>
@@ -411,10 +411,10 @@ function KpiCards({ m, r }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       {cards.map(([label, value, sub, color]) => (
-        <div key={label} className="rounded-2xl border border-[#ebebeb] bg-white p-4" style={{ borderTop: `3px solid ${color}` }}>
-          <p className="text-xs font-medium text-[#8f8f8f]">{label}</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-[#171717]"><bdi>{value}</bdi></p>
-          {sub && <p className="mt-1 text-[11px] text-[#a1a1a1]">{sub}</p>}
+        <div key={label} className="rounded-2xl border border-line bg-white p-4" style={{ borderTop: `3px solid ${color}` }}>
+          <p className="text-xs font-medium text-muted">{label}</p>
+          <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-ink"><bdi>{value}</bdi></p>
+          {sub && <p className="mt-1 text-[11px] text-faint">{sub}</p>}
         </div>
       ))}
     </div>
@@ -432,14 +432,14 @@ function MetricPanels({ m, r }) {
         <Panel title={`${L('hourly_footfall')} · ${t('reports.timezone')}`}>
           {hours.length ? <FootfallBars data={hours} xKey="hour" xFormat={(h) => String(h).padStart(2, '0')}
               tipFormat={(h) => `${String(h).padStart(2, '0')}:00–${String((h + 1) % 24).padStart(2, '0')}:00`} />
-            : <p className="py-8 text-center text-sm text-[#a1a1a1]">{t('reports.noData')}</p>}
+            : <p className="py-8 text-center text-sm text-faint">{t('reports.noData')}</p>}
         </Panel>
       )}
       {('male' in m || 'female_unclassified' in m) && (
         <Panel title={[('male' in m) && L('male'), ('female_unclassified' in m) && L('female_unclassified')].filter(Boolean).join(' / ')}>
           {'male' in m && <HBar label={L('male')} value={m.male} max={m.male + (m.female_unclassified ?? 0)} color={COLORS.blue} suffix={` · ${pct(m.male_pct)}`} />}
           {'female_unclassified' in m && <HBar label={`${L('female_unclassified')}*`} value={m.female_unclassified} max={(m.male ?? 0) + m.female_unclassified} color={COLORS.female} suffix={` · ${pct(m.female_unclassified_pct)}`} />}
-          {'female_unclassified' in m && <p className="mt-2 text-[11px] text-[#8f8f8f]">* {t('reports.femaleNote')}</p>}
+          {'female_unclassified' in m && <p className="mt-2 text-[11px] text-muted">* {t('reports.femaleNote')}</p>}
         </Panel>
       )}
       {'daily' in m && (
@@ -456,8 +456,8 @@ function MetricPanels({ m, r }) {
       {'previous' in m && (
         <Panel title={L('period_comparison')}>
           <HBar label={t('reports.current')} value={m.entries} max={Math.max(m.entries, m.previous.entries)} color={COLORS.purple} />
-          {comparable(r, m) && <HBar label={t('reports.previous')} value={m.previous.entries} max={Math.max(m.entries, m.previous.entries)} color="#c4b5fd" />}
-          <p className="text-xs text-[#8f8f8f]">{t('reports.change')}: <span className="font-semibold text-[#171717]">{comparable(r, m) ? growth(m.previous.entries_growth_pct) : t('reports.na')}</span></p>
+          {comparable(r, m) && <HBar label={t('reports.previous')} value={m.previous.entries} max={Math.max(m.entries, m.previous.entries)} color={COLORS.previous} />}
+          <p className="text-xs text-muted">{t('reports.change')}: <span className="font-semibold text-ink">{comparable(r, m) ? growth(m.previous.entries_growth_pct) : t('reports.na')}</span></p>
         </Panel>
       )}
       {'age_dist' in m && (
@@ -468,12 +468,12 @@ function MetricPanels({ m, r }) {
       {'weekly' in m && (
         <Panel title={L('weekly_footfall')}>
           <table className="min-w-full text-sm">
-            <thead><tr className="text-[11px] uppercase tracking-[0.1em] text-[#8f8f8f]">
+            <thead><tr className="text-[11px] uppercase tracking-[0.1em] text-muted">
               <th className="py-1.5 text-start font-semibold">{t('reports.weekStarting')}</th>
               <th className="py-1.5 text-end font-semibold">{L('entries')}</th>
               <th className="py-1.5 text-end font-semibold">{t('reports.days')}</th>
             </tr></thead>
-            <tbody className="divide-y divide-[#f2f2f2]">
+            <tbody className="divide-y divide-subtle">
               {m.weekly.map((w) => (
                 <tr key={w.week_start}>
                   <td className="py-1.5">{formatDateShort(w.week_start)}</td>
@@ -495,21 +495,21 @@ function ReportPreview({ result, onClearReport }) {
   const { lines, combined } = result
   const stores = [...new Set(lines.map((l) => l.store_name))].join(', ')
   return (
-    <div className="space-y-5 rounded-[20px] border border-[#0070f3]/20 bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
+    <div className="space-y-5 rounded-[20px] border border-blue/20 bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <Sparkles size={16} className="text-[#0070f3]" />
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#0070f3]">{t('reports.previewTitle')}</p>
+            <Sparkles size={16} className="text-blue" />
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-blue">{t('reports.previewTitle')}</p>
           </div>
-          <h2 className="mt-1.5 text-xl font-semibold tracking-[-0.03em] text-[#171717]">{result.report_name}</h2>
-          <p className="mt-1 text-sm text-[#8f8f8f]">
+          <h2 className="mt-1.5 text-xl font-semibold tracking-[-0.03em] text-ink">{result.report_name}</h2>
+          <p className="mt-1 text-sm text-muted">
             {formatDateShort(result.start_date)} – {formatDateShort(result.end_date)} · {t('reports.timezone')}
             {stores && ` · ${stores}`}
           </p>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#8f8f8f]">
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
             {result.period_status && (
-              <span className="rounded border border-[#0070f3] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#0070f3]">
+              <span className="rounded border border-blue px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-blue">
                 {t(result.period_status === 'month_to_date' ? 'reports.monthToDate' : 'reports.periodToDate')}
               </span>
             )}
@@ -517,26 +517,26 @@ function ReportPreview({ result, onClearReport }) {
           </p>
         </div>
         <button type="button" onClick={onClearReport}
-          className="rounded-full border border-[#ebebeb] px-3 py-1.5 text-xs text-[#8f8f8f] hover:border-[#d8d8d8] hover:text-[#4d4d4d]">
+          className="rounded-full border border-line px-3 py-1.5 text-xs text-muted hover:border-line hover:text-body">
           {t('reports.clear')}
         </button>
       </div>
 
-      <div className="rounded-2xl border border-[#ebebeb] bg-[#fafafa] p-4">
-        <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8f8f8f]">{t('reports.insights')}</p>
-        <ul className="list-disc space-y-1 ps-5 text-sm text-[#171717]">
+      <div className="rounded-2xl border border-line bg-subtle p-4">
+        <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">{t('reports.insights')}</p>
+        <ul className="list-disc space-y-1 ps-5 text-sm text-ink">
           {result.insights.map((s) => <li key={s}>{s}</li>)}
         </ul>
       </div>
 
       {combined && (
         <section className="space-y-3">
-          <div className="rounded-xl border border-[#ddd6fe] bg-[#f5f3ff] px-4 py-3 text-sm text-[#4c1d95]">
+          <div className="rounded-xl border border-blue-line bg-blue-soft px-4 py-3 text-sm text-navy">
             <span className="font-semibold">{t('reports.combinedLabel')}.</span> {t('reports.combinedNote')}
           </div>
-          <div className="overflow-x-auto rounded-2xl border border-[#ebebeb]">
+          <div className="overflow-x-auto rounded-2xl border border-line">
             <table className="min-w-full text-sm">
-              <thead className="bg-[#fafafa] text-[11px] uppercase tracking-[0.1em] text-[#8f8f8f]">
+              <thead className="bg-subtle text-[11px] uppercase tracking-[0.1em] text-muted">
                 <tr>
                   <th className="px-4 py-2.5 text-start font-semibold">{t('reports.lineSection')}</th>
                   <th className="px-4 py-2.5 text-start font-semibold">{t('common.sensor')}</th>
@@ -546,11 +546,11 @@ function ReportPreview({ result, onClearReport }) {
                   <th className="px-4 py-2.5 text-end font-semibold">{t('reports.sensorReadings')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#f2f2f2]">
+              <tbody className="divide-y divide-subtle">
                 {[...lines, { line_uuid: 'combined', line_name: t('reports.combinedLabel'), sensor_name: '–', metrics: combined.metrics }].map((l) => (
-                  <tr key={`${l.sensor_id}:${l.line_uuid}`} className={l.line_uuid === 'combined' ? 'bg-[#f5f3ff] font-semibold' : ''}>
+                  <tr key={`${l.sensor_id}:${l.line_uuid}`} className={l.line_uuid === 'combined' ? 'bg-blue-soft font-semibold' : ''}>
                     <td className="px-4 py-2.5">{l.line_name}</td>
-                    <td className="px-4 py-2.5 text-[#8f8f8f]">{l.sensor_name}</td>
+                    <td className="px-4 py-2.5 text-muted">{l.sensor_name}</td>
                     {'entries' in combined.metrics && <td className="px-4 py-2.5 text-end tabular-nums">{num(l.metrics.entries)}</td>}
                     {'exits' in combined.metrics && <td className="px-4 py-2.5 text-end tabular-nums">{num(l.metrics.exits)}</td>}
                     {'peak_hour' in combined.metrics && <td className="px-4 py-2.5 text-end"><bdi>{l.metrics.peak_hour?.label ?? '–'}</bdi></td>}
@@ -560,19 +560,19 @@ function ReportPreview({ result, onClearReport }) {
               </tbody>
             </table>
           </div>
-          <details open className="rounded-2xl border border-[#ddd6fe] p-4">
-            <summary className="cursor-pointer text-sm font-semibold text-[#4c1d95]">{t('reports.combinedLabel')}</summary>
+          <details open className="rounded-2xl border border-blue-line p-4">
+            <summary className="cursor-pointer text-sm font-semibold text-navy">{t('reports.combinedLabel')}</summary>
             <div className="mt-4 space-y-3"><KpiCards m={combined.metrics} r={result} /><MetricPanels m={combined.metrics} r={result} /></div>
           </details>
         </section>
       )}
 
       {lines.map((l, i) => (
-        <details key={`${l.sensor_id}:${l.line_uuid}`} open className="rounded-2xl border border-[#ebebeb] p-4" style={{ borderInlineStart: `4px solid ${COLORS.blue}` }}>
+        <details key={`${l.sensor_id}:${l.line_uuid}`} open className="rounded-2xl border border-line p-4" style={{ borderInlineStart: `4px solid ${COLORS.blue}` }}>
           <summary className="cursor-pointer">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8f8f8f]">{t('reports.lineSection')} <bdi>{i + 1}/{lines.length}</bdi></span>
-            <span className="ms-2 text-base font-semibold text-[#171717]">{l.line_name}</span>
-            <span className="ms-2 text-xs text-[#a1a1a1]">{l.sensor_name} · {l.store_name}</span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">{t('reports.lineSection')} <bdi>{i + 1}/{lines.length}</bdi></span>
+            <span className="ms-2 text-base font-semibold text-ink">{l.line_name}</span>
+            <span className="ms-2 text-xs text-faint">{l.sensor_name} · {l.store_name}</span>
           </summary>
           <div className="mt-4 space-y-3"><KpiCards m={l.metrics} r={result} /><MetricPanels m={l.metrics} r={result} /></div>
         </details>
@@ -807,19 +807,19 @@ export default function Reports({ token, onOpenAnalytics }) {
     <section className="space-y-6" style={{ fontFamily: 'Geist, Inter, Arial, sans-serif' }}>
 
       {/* ── Existing header (unchanged) ── */}
-      <header className="rounded-[20px] border border-[#ebebeb] bg-white p-6 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-7">
+      <header className="rounded-[20px] border border-line bg-white p-6 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-7">
         <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-[#8f8f8f]">{t('reports.title')}</p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-[-0.06em] text-[#171717]">{t('reports.pageTitle')}</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-[#4d4d4d]">
+            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('reports.title')}</p>
+            <h1 className="mt-2 text-3xl font-semibold tracking-[-0.06em] text-ink">{t('reports.pageTitle')}</h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-body">
               {t('reports.pageSubtitle')}
             </p>
           </div>
           <button
             type="button"
             onClick={onOpenAnalytics}
-            className="inline-flex items-center justify-center rounded-full border border-[#171717] bg-[#171717] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#2b2b2b]"
+            className="inline-flex items-center justify-center rounded-full border border-ink bg-ink px-4 py-2.5 text-sm font-medium text-white transition hover:bg-navy-hover"
           >
             {t('reports.openAnalytics')}
           </button>
@@ -833,21 +833,21 @@ export default function Reports({ token, onOpenAnalytics }) {
           { label: t('reports.totalExits') + (summary.combined ? ` · ${t('reports.combinedLabel')}` : ''),   value: num(summary.totalExits) },
           { label: t('reports.activeSensors'), value: arNum(summary.activeSensors) },
         ].map((item) => (
-          <div key={item.label} className="rounded-2xl border border-[#ebebeb] bg-[#fafafa] p-5">
-            <p className="text-sm text-[#8f8f8f]">{item.label}</p>
-            <p className="mt-3 text-3xl font-semibold tracking-[-0.06em] text-[#171717] tabular-nums">{item.value}</p>
+          <div key={item.label} className="rounded-2xl border border-line bg-subtle p-5">
+            <p className="text-sm text-muted">{item.label}</p>
+            <p className="mt-3 text-3xl font-semibold tracking-[-0.06em] text-ink tabular-nums">{item.value}</p>
           </div>
         ))}
       </div>
 
       {/* ── NEW: Report Filters ── */}
-      <div className="rounded-[20px] border border-[#ebebeb] bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
+      <div className="rounded-[20px] border border-line bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
         {/* Card header */}
         <div className="mb-5 flex items-center gap-2">
-          <BarChart2 size={18} className="text-[#8f8f8f]" />
+          <BarChart2 size={18} className="text-muted" />
           <div>
-            <p className="text-sm font-semibold text-[#171717]">{t('reports.reportFilters')}</p>
-            <p className="text-xs text-[#8f8f8f]">{t('reports.reportFiltersDesc')}</p>
+            <p className="text-sm font-semibold text-ink">{t('reports.reportFilters')}</p>
+            <p className="text-xs text-muted">{t('reports.reportFiltersDesc')}</p>
           </div>
         </div>
 
@@ -856,8 +856,8 @@ export default function Reports({ token, onOpenAnalytics }) {
           <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
 
             {/* Left — Store / Sensor / Line */}
-            <div className="flex flex-col gap-4 lg:border-r lg:border-[#f2f2f2] lg:pr-8">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#a1a1a1]">{t('reports.scope')}</p>
+            <div className="flex flex-col gap-4 lg:border-r lg:border-subtle lg:pr-8">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-faint">{t('reports.scope')}</p>
               <FieldRow label={t('common.store')}>
                 <SelectWrapper
                   value={selectedStoreId}
@@ -882,37 +882,37 @@ export default function Reports({ token, onOpenAnalytics }) {
 
               <div>
                 <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-[#8f8f8f]">{t('reports.countingLines')}</span>
+                  <span className="text-xs font-medium text-muted">{t('reports.countingLines')}</span>
                   <div className="flex gap-3 text-xs">
                     <button type="button" onClick={() => setSelectedLines(new Set(lines.map((l) => l.line_uuid)))}
-                      disabled={!lines.length} className="font-medium text-[#0070f3] hover:underline disabled:opacity-40">{t('reports.selectAll')}</button>
+                      disabled={!lines.length} className="font-medium text-blue hover:underline disabled:opacity-40">{t('reports.selectAll')}</button>
                     <button type="button" onClick={() => setSelectedLines(new Set())}
-                      disabled={!selectedLines.size} className="font-medium text-[#8f8f8f] hover:underline disabled:opacity-40">{t('reports.clearAll')}</button>
+                      disabled={!selectedLines.size} className="font-medium text-muted hover:underline disabled:opacity-40">{t('reports.clearAll')}</button>
                   </div>
                 </div>
-                <div className="max-h-44 space-y-0.5 overflow-y-auto rounded-lg border border-[#ebebeb] p-1.5">
+                <div className="max-h-44 space-y-0.5 overflow-y-auto rounded-lg border border-line p-1.5">
                   {linesLoading ? (
-                    <div className="flex justify-center py-3"><Loader2 size={16} className="animate-spin text-[#8f8f8f]" /></div>
+                    <div className="flex justify-center py-3"><Loader2 size={16} className="animate-spin text-muted" /></div>
                   ) : linesState.error ? (
                     <p role="alert" className="px-2 py-2 text-xs text-red-700">{linesState.error}</p>
                   ) : lines.length === 0 ? (
-                    <p className="px-2 py-2 text-xs text-[#a1a1a1]">{t('reports.noLinesFound')}</p>
+                    <p className="px-2 py-2 text-xs text-faint">{t('reports.noLinesFound')}</p>
                   ) : lines.map((l) => (
-                    <label key={`${l.sensor_id}:${l.line_uuid}`} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-[#fafafa]">
+                    <label key={`${l.sensor_id}:${l.line_uuid}`} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-subtle">
                       <input type="checkbox" checked={selectedLines.has(l.line_uuid)} onChange={() => toggleLine(l.line_uuid)}
-                        className="h-4 w-4 accent-[#171717]" />
-                      <span className="text-[#171717]">{l.line_name}</span>
-                      <span className="ms-auto truncate text-xs text-[#a1a1a1]">{l.sensor_name}</span>
+                        className="h-4 w-4 accent-ink" />
+                      <span className="text-ink">{l.line_name}</span>
+                      <span className="ms-auto truncate text-xs text-faint">{l.sensor_name}</span>
                     </label>
                   ))}
                 </div>
-                <p className="mt-1 text-[11px] text-[#a1a1a1]">{t('reports.linesHint')}</p>
+                <p className="mt-1 text-[11px] text-faint">{t('reports.linesHint')}</p>
               </div>
             </div>
 
             {/* Right — Report type + period / event inputs */}
             <div className="flex flex-col gap-4">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#a1a1a1]">{t('reports.period')}</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-faint">{t('reports.period')}</p>
 
               <FieldRow label={t('reports.reportName')}>
                 <input type="text" value={reportName} onChange={(e) => setReportName(e.target.value)}
@@ -921,7 +921,7 @@ export default function Reports({ token, onOpenAnalytics }) {
 
               {/* Report mode toggle */}
               <div>
-                <p className="mb-2 text-xs font-medium text-[#8f8f8f]">{t('reports.reportType')}</p>
+                <p className="mb-2 text-xs font-medium text-muted">{t('reports.reportType')}</p>
                 <SegmentedControl
                   options={[
                     { value: 'standard', label: t('reports.standardPeriod') },
@@ -936,7 +936,7 @@ export default function Reports({ token, onOpenAnalytics }) {
               {reportMode === 'standard' && (
                 <div className="flex flex-col gap-4">
                   <div>
-                    <p className="mb-2 text-xs font-medium text-[#8f8f8f]">{t('reports.timePeriod')}</p>
+                    <p className="mb-2 text-xs font-medium text-muted">{t('reports.timePeriod')}</p>
                     <SegmentedControl
                       options={[
                         { value: 'day',    label: t('reports.day') },
@@ -973,29 +973,29 @@ export default function Reports({ token, onOpenAnalytics }) {
           </div>
 
           {/* Divider */}
-          <div className="border-t border-[#f2f2f2]" />
+          <div className="border-t border-subtle" />
 
           {/* ── Metric selector ── */}
           <div>
             <div className="mb-3 flex items-center gap-2">
-              <p className="text-xs font-medium text-[#8f8f8f]">{t('reports.reportMetric')}</p>
+              <p className="text-xs font-medium text-muted">{t('reports.reportMetric')}</p>
               {selectedMetrics.size > 0 && (
-                <span className="rounded-full bg-[#171717] px-2 py-0.5 text-[10px] font-semibold text-white">
+                <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold text-white">
                   {selectedMetrics.size} {t('reports.selected')}
                 </span>
               )}
               <div className="ms-auto flex gap-3 text-xs">
                 <button type="button" onClick={() => setSelectedMetrics(new Set(ALL_METRIC_IDS))}
-                  className="font-medium text-[#0070f3] hover:underline">{t('reports.selectAll')}</button>
+                  className="font-medium text-blue hover:underline">{t('reports.selectAll')}</button>
                 <button type="button" onClick={() => setSelectedMetrics(new Set())}
-                  className="font-medium text-[#8f8f8f] hover:underline">{t('reports.clearAll')}</button>
+                  className="font-medium text-muted hover:underline">{t('reports.clearAll')}</button>
               </div>
             </div>
             <MetricSelector selected={selectedMetrics} onToggle={toggleMetric} />
           </div>
 
           {/* Divider */}
-          <div className="border-t border-[#f2f2f2]" />
+          <div className="border-t border-subtle" />
 
           {/* ── Generate button ── */}
           {reportError && (
@@ -1010,7 +1010,7 @@ export default function Reports({ token, onOpenAnalytics }) {
               type="button"
               onClick={handleGenerateReport}
               disabled={reportLoading || !token}
-              className="inline-flex items-center gap-2 rounded-full bg-[#171717] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#2b2b2b] disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition hover:bg-navy-hover disabled:cursor-not-allowed disabled:opacity-60"
             >
               {reportLoading ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
               {reportLoading ? t('reports.generating') : t('reports.generatePreview')}
@@ -1022,7 +1022,7 @@ export default function Reports({ token, onOpenAnalytics }) {
                 type="button"
                 onClick={() => handleExport(kind)}
                 disabled={!token || exporting !== null}
-                className="inline-flex items-center gap-2 rounded-full border border-[#171717] bg-white px-5 py-2.5 text-sm font-medium text-[#171717] transition hover:bg-[#fafafa] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-full border border-ink bg-white px-5 py-2.5 text-sm font-medium text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {exporting === kind ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />}
                 {exporting === kind ? t('reports.downloading') : text}
@@ -1033,14 +1033,14 @@ export default function Reports({ token, onOpenAnalytics }) {
               type="button"
               disabled={!reportResult || reportLoading}
               onClick={() => window.alert('Email delivery will be available soon.')}
-              className="inline-flex items-center gap-2 rounded-full border border-[#ebebeb] bg-white px-5 py-2.5 text-sm font-medium text-[#4d4d4d] transition hover:border-[#d8d8d8] hover:bg-[#fafafa] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-5 py-2.5 text-sm font-medium text-body transition hover:border-line hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Mail size={15} />
               {t('reports.mailReport')}
             </button>
 
             {!token && (
-              <p className="text-xs text-[#a1a1a1]">{t('reports.signInPrompt')}</p>
+              <p className="text-xs text-faint">{t('reports.signInPrompt')}</p>
             )}
           </div>
         </div>
@@ -1055,21 +1055,21 @@ export default function Reports({ token, onOpenAnalytics }) {
       )}
 
       {/* ── Existing: Recent readings table (unchanged) ── */}
-      <div className="rounded-[20px] border border-[#ebebeb] bg-white p-4 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
+      <div className="rounded-[20px] border border-line bg-white p-4 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-semibold tracking-[-0.03em] text-[#171717]">{t('reports.recentReadings')}</h2>
-            <p className="mt-1 text-sm text-[#8f8f8f]">{t('reports.recentReadingsDesc')}</p>
+            <h2 className="text-xl font-semibold tracking-[-0.03em] text-ink">{t('reports.recentReadings')}</h2>
+            <p className="mt-1 text-sm text-muted">{t('reports.recentReadingsDesc')}</p>
           </div>
-          <div className="rounded-full border border-[#ebebeb] bg-[#fafafa] px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[#4d4d4d]">
+          <div className="rounded-full border border-line bg-subtle px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-body">
             {STATIC_ROWS.length} {t('reports.records')}
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-2xl border border-[#ebebeb] bg-white">
+        <div className="overflow-hidden rounded-2xl border border-line bg-white">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-[#ebebeb] text-left">
-              <thead className="bg-[#fafafa]">
+            <table className="min-w-full divide-y divide-line text-left">
+              <thead className="bg-subtle">
                 <tr>
                   {[
                     t('reports.colTimestamp'),
@@ -1081,20 +1081,20 @@ export default function Reports({ token, onOpenAnalytics }) {
                     t('reports.colFemale'),
                     t('reports.colStatus'),
                   ].map((h) => (
-                    <th key={h} className="px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8f8f8f]">{h}</th>
+                    <th key={h} className="px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">{h}</th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#f2f2f2] bg-white">
+              <tbody className="divide-y divide-subtle bg-white">
                 {STATIC_ROWS.map((row) => (
-                  <tr key={`${row.timestamp}-${row.sensor}`} className="transition-colors hover:bg-[#fafafa]">
-                    <td className="px-4 py-3 text-sm text-[#171717]">{formatDateTime(row.timestamp)}</td>
-                    <td className="px-4 py-3 text-sm text-[#171717]">{row.store}</td>
-                    <td className="px-4 py-3 text-sm text-[#171717]">{row.sensor}</td>
-                    <td className="px-4 py-3 text-sm tabular-nums text-[#171717]">{row.entries}</td>
-                    <td className="px-4 py-3 text-sm tabular-nums text-[#171717]">{row.exits}</td>
-                    <td className="px-4 py-3 text-sm tabular-nums text-[#171717]">{row.male}</td>
-                    <td className="px-4 py-3 text-sm tabular-nums text-[#171717]">{row.female}</td>
+                  <tr key={`${row.timestamp}-${row.sensor}`} className="transition-colors hover:bg-subtle">
+                    <td className="px-4 py-3 text-sm text-ink">{formatDateTime(row.timestamp)}</td>
+                    <td className="px-4 py-3 text-sm text-ink">{row.store}</td>
+                    <td className="px-4 py-3 text-sm text-ink">{row.sensor}</td>
+                    <td className="px-4 py-3 text-sm tabular-nums text-ink">{row.entries}</td>
+                    <td className="px-4 py-3 text-sm tabular-nums text-ink">{row.exits}</td>
+                    <td className="px-4 py-3 text-sm tabular-nums text-ink">{row.male}</td>
+                    <td className="px-4 py-3 text-sm tabular-nums text-ink">{row.female}</td>
                     <td className="px-4 py-3 text-sm">
                       <span className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-medium ${getStatusTone(row.status)}`}>
                         {row.status}
@@ -1109,14 +1109,14 @@ export default function Reports({ token, onOpenAnalytics }) {
       </div>
 
       {/* ── Existing: Bottom status strip (unchanged) ── */}
-      <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-[#d9d9d9] bg-[#fafafa] p-4 text-sm text-[#4d4d4d]">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-line bg-subtle p-4 text-sm text-body">
         <div className="flex items-center gap-2">
-          <ArrowDownToLine size={16} className="text-[#8f8f8f]" />
+          <ArrowDownToLine size={16} className="text-muted" />
           {reportResult
             ? t('reports.reportGenerated', { count: arNum(reportResult.lines.reduce((s, l) => s + l.metrics.readings, 0)) })
             : t('reports.readyToExport')}
         </div>
-        <span className="text-[11px] uppercase tracking-[0.12em] text-[#8f8f8f]">
+        <span className="text-[11px] uppercase tracking-[0.12em] text-muted">
           {reportResult ? t('reports.liveData') : t('reports.dbSnapshot')}
         </span>
       </div>

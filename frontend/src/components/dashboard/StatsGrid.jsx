@@ -1,46 +1,53 @@
-import { Activity, Camera, TrendingUp, Users } from 'lucide-react'
+import { Camera, TrendingUp, UserCheck, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { arNum } from '../../utils/arNum'
 import StatCard from '../StatCard'
 
-export default function StatsGrid() {
+export default function StatsGrid({ loading, sensorsLoading, todayIn, todayGrowth, occupancy, weekIn, weekGrowth, sensors }) {
   const { t } = useTranslation()
-
-  const stats = [
-    {
-      label:  t('overview.statTodayVisitors'),
-      value:  '1,284',
-      change: '+12.8%',
-      icon:   Users,
-      accent: '#2BA8A2',
-    },
-    {
-      label:  t('overview.statActiveSensors'),
-      value:  '8 / 10',
-      change: `2 ${t('overview.statSensorsOffline')}`,
-      icon:   Camera,
-      accent: '#EF6C4A',
-    },
-    {
-      label:  t('overview.statStoreActivity'),
-      value:  t('overview.statStoreActivityValue'),
-      change: t('overview.statStoreActivityChange'),
-      icon:   Activity,
-      accent: '#5DADE2',
-    },
-    {
-      label:  t('overview.statWeeklyVisitors'),
-      value:  '8,492',
-      change: '+8.2%',
-      icon:   TrendingUp,
-      accent: '#E6B800',
-    },
-  ]
+  const shown = (v) => (loading ? '—' : arNum(v))
+  const online = sensors.filter((s) => String(s.status).toLowerCase() === 'online').length
+  const offline = sensors.length - online
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {stats.map((stat) => (
-        <StatCard key={stat.label} {...stat} />
-      ))}
+      <StatCard
+        label={t('overview.statTodayVisitors')}
+        value={shown(todayIn)}
+        trend={loading ? undefined : todayGrowth}
+        note={t('overview.vsYesterday')}
+        icon={Users}
+        accent="#526B91"
+      />
+      <StatCard
+        label={t('overview.statInStoreNow')}
+        value={shown(occupancy)}
+        note={t('overview.statInStoreNote')}
+        icon={UserCheck}
+        accent="#A8853F" /* champagne: the live figure */
+        highlight
+      />
+      <StatCard
+        label={t('overview.statWeeklyVisitors')}
+        value={shown(weekIn)}
+        trend={loading ? undefined : weekGrowth}
+        note={t('overview.vsLastWeek')}
+        icon={TrendingUp}
+        accent="#526B91"
+      />
+      <StatCard
+        label={t('overview.statActiveSensors')}
+        value={sensorsLoading ? '—' : `${arNum(online)} / ${arNum(sensors.length)}`}
+        note={
+          sensorsLoading ? t('common.loading')
+            : !sensors.length ? t('overview.noSensors')
+            : offline ? t('overview.statSensorsOffline', { count: arNum(offline) })
+            : t('overview.statAllOnline')
+        }
+        icon={Camera}
+        // Terracotta only when something needs attention
+        accent={!sensorsLoading && offline ? '#D97965' : '#526B91'}
+      />
     </div>
   )
 }

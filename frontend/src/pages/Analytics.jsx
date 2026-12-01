@@ -28,13 +28,13 @@ const SHOW_AGE_CHARTS = false
 
 function FilterSelect({ label, value, onChange, children, disabled = false }) {
   return (
-    <label className="grid min-w-0 gap-2 text-xs font-medium text-[#6B8A87]">
+    <label className="grid min-w-0 gap-2 text-xs font-medium text-muted">
       {label}
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
-        className="h-10 min-w-0 rounded-lg border border-[#D6EEEC] bg-[#FFF8E7] px-3 text-sm font-normal text-[#1F3B3A] outline-none focus:border-[#2BA8A2] focus:ring-4 focus:ring-[#2BA8A2]/15 disabled:cursor-not-allowed disabled:bg-[#EFF8F7] disabled:text-[#9AB3B0]"
+        className="h-10 min-w-0 rounded-lg border border-line bg-ivory px-3 text-sm font-normal text-ink outline-none focus:border-blue focus:ring-4 focus:ring-blue/15 disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
       >
         {children}
       </select>
@@ -336,11 +336,11 @@ export default function Analytics({ token }) {
       {/* Header */}
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[32px] font-medium leading-10 text-[#1F3B3A]">{t('analytics.title')}</h1>
-          <p className="mt-1 text-sm text-[#6B8A87]">{t('analytics.subtitle')}</p>
+          <h1 className="text-[32px] font-medium leading-10 text-ink">{t('analytics.title')}</h1>
+          <p className="mt-1 text-sm text-muted">{t('analytics.subtitle')}</p>
         </div>
-        <div className="flex items-center gap-2 rounded-full border border-[#D6EEEC] bg-white px-3 py-2 text-sm text-[#3F5F5C]">
-          <span className={`h-2 w-2 shrink-0 rounded-full ${onlineCount > 0 ? 'bg-emerald-500' : 'bg-[#9AB3B0]'}`} />
+        <div className="flex items-center gap-2 rounded-full border border-line bg-white px-3 py-2 text-sm text-body">
+          <span className={`h-2 w-2 shrink-0 rounded-full ${onlineCount > 0 ? 'bg-emerald-500' : 'bg-faint'}`} />
           {loading
             ? t('common.loading')
             : occupancy.updatedAt
@@ -351,8 +351,8 @@ export default function Analytics({ token }) {
 
       {/* Filters */}
       <section className="card">
-        <div className="mb-4 flex items-center gap-2 text-sm font-medium text-[#1F3B3A]">
-          <Store size={16} strokeWidth={1.5} className="text-[#6B8A87]" aria-hidden="true" />
+        <div className="mb-4 flex items-center gap-2 text-sm font-medium text-ink">
+          <Store size={16} strokeWidth={1.5} className="text-muted" aria-hidden="true" />
           {t('common.filters')}
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -374,7 +374,7 @@ export default function Analytics({ token }) {
           </FilterSelect>
         </div>
 
-        <div className="my-4 border-t border-[#1F3B3A]/8" />
+        <div className="my-4 border-t border-ink/8" />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -383,10 +383,10 @@ export default function Analytics({ token }) {
                 key={preset.label}
                 type="button"
                 onClick={() => applyPreset(preset)}
-                className={`h-9 rounded-lg border px-4 text-xs font-medium transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2BA8A2] ${
+                className={`h-9 rounded-lg border px-4 text-xs font-medium transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
                   activePreset === preset.label
-                    ? 'border-[#E6B800] bg-[#FFD23F] text-[#1F3B3A]'
-                    : 'border-[#D6EEEC] bg-white text-[#3F5F5C] hover:bg-[#EFF8F7]'
+                    ? 'border-navy bg-navy text-white'
+                    : 'border-line bg-white text-body hover:bg-subtle'
                 }`}
               >
                 {t(preset.labelKey)}
@@ -398,7 +398,7 @@ export default function Analytics({ token }) {
             onClick={() => setRefreshKey((k) => k + 1)}
             disabled={loading}
             aria-label="Refresh analytics"
-            className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#187873] px-4 text-sm font-medium text-white transition-[background-color,transform] duration-150 ease-out hover:bg-[#156A66] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2BA8A2] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-10 items-center gap-2 rounded-lg bg-navy px-4 text-sm font-medium text-white transition-[background-color,transform] duration-150 ease-out hover:bg-navy active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-50"
           >
             <RefreshCw size={16} strokeWidth={1.5} className={loading ? 'animate-spin' : ''} />
             {t('common.refresh')}
@@ -406,21 +406,21 @@ export default function Analytics({ token }) {
         </div>
 
         {showCustom && (
-          <div className="mt-4 border-t border-[#E8F6F5] pt-4">
+          <div className="mt-4 border-t border-sand pt-4">
             <form onSubmit={applyRange} className="flex flex-wrap items-end gap-3">
-              <label className="grid gap-2 text-xs font-medium text-[#6B8A87]">
+              <label className="grid gap-2 text-xs font-medium text-muted">
                 {t('common.from')}
-                <input type="date" value={draftRange.startDate} onChange={(e) => setDraftRange((r) => ({ ...r, startDate: e.target.value }))} required className="h-10 rounded-lg border border-[#D6EEEC] bg-[#FFF8E7] px-3 text-sm text-[#1F3B3A] outline-none focus:border-[#2BA8A2] focus:ring-4 focus:ring-[#2BA8A2]/15" />
+                <input type="date" value={draftRange.startDate} onChange={(e) => setDraftRange((r) => ({ ...r, startDate: e.target.value }))} required className="h-10 rounded-lg border border-line bg-ivory px-3 text-sm text-ink outline-none focus:border-blue focus:ring-4 focus:ring-blue/15" />
               </label>
-              <label className="grid gap-2 text-xs font-medium text-[#6B8A87]">
+              <label className="grid gap-2 text-xs font-medium text-muted">
                 {t('common.to')}
-                <input type="date" value={draftRange.endDate} onChange={(e) => setDraftRange((r) => ({ ...r, endDate: e.target.value }))} required className="h-10 rounded-lg border border-[#D6EEEC] bg-[#FFF8E7] px-3 text-sm text-[#1F3B3A] outline-none focus:border-[#2BA8A2] focus:ring-4 focus:ring-[#2BA8A2]/15" />
+                <input type="date" value={draftRange.endDate} onChange={(e) => setDraftRange((r) => ({ ...r, endDate: e.target.value }))} required className="h-10 rounded-lg border border-line bg-ivory px-3 text-sm text-ink outline-none focus:border-blue focus:ring-4 focus:ring-blue/15" />
               </label>
-              <button type="submit" className="btn-gold h-10">
+              <button type="submit" className="btn-primary h-10">
                 <CalendarDays size={16} strokeWidth={1.5} aria-hidden="true" />
                 {t('common.applyDates')}
               </button>
-              {rangeError && <p role="alert" className="basis-full text-xs text-[#E74C3C]">{rangeError}</p>}
+              {rangeError && <p role="alert" className="basis-full text-xs text-danger">{rangeError}</p>}
             </form>
           </div>
         )}

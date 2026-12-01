@@ -1,17 +1,19 @@
 import { arNum } from '../../utils/arNum'
 
-// ─── Design-system colors ────────────────────────────────────────────────────
-export const ENTRY_COLOR = '#2BA8A2'
-export const EXIT_COLOR = '#EF6C4A'
-export const MALE_COLOR = '#2BA8A2'
-export const FEMALE_COLOR = '#EF6C4A'
-export const CHILD_COLOR = '#FFD23F'
-export const GENDER_PIE_COLORS = ['#2BA8A2', '#EF6C4A']
-// Neutral bars/slices; the largest one is drawn in ENTRY_COLOR instead
-export const NEUTRAL_FILL = '#BFE3E0'
+// ─── Chart colours (semantic; mirror the tokens in index.css) ───────────────
+export const ENTRY_COLOR = '#17263C'    // navy
+export const EXIT_COLOR = '#D97965'     // terracotta
+export const MALE_COLOR = '#526B91'     // dusty blue
+export const FEMALE_COLOR = '#D97965'
+export const CHILD_COLOR = '#C6A15B'    // champagne
+export const GENDER_PIE_COLORS = [MALE_COLOR, FEMALE_COLOR]
+export const PEAK_COLOR = '#C6A15B'     // busiest / largest value
+export const COMPARE_COLOR = '#AEB9C9'  // previous period
+// Neutral bars/slices; the largest one is drawn in PEAK_COLOR instead
+export const NEUTRAL_FILL = '#C9D3E2'
 
 // Shared chart axis styling
-export const axisTick = { fill: '#6B8A87', fontSize: 11 }
+export const axisTick = { fill: '#788394', fontSize: 11 }
 export const kFormat = (v) => v >= 1000 ? `${arNum((v / 1000).toFixed(1))}k` : arNum(v)
 
 // Age bucket order must match the backend INTEGER[] slot order:
@@ -24,11 +26,11 @@ export const AGE_BUCKET_KEYS = [
 
 export const tooltipStyle = {
   borderRadius: 12,
-  border: '1px solid #D6EEEC',
-  background: '#FFF8E7',
-  boxShadow: '0 4px 12px rgba(31,59,58,0.08)',
+  border: '1px solid #E7E2D8',
+  background: '#FBF8F2',
+  boxShadow: '0 4px 12px rgba(23,38,60,0.08)',
   fontSize: 13,
-  color: '#1F3B3A',
+  color: '#253247',
   fontFamily: 'var(--font-sans)',
 }
 

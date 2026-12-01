@@ -73,6 +73,9 @@ jobs:
               echo 'Python virtual environment not found'; exit 1; \
             fi && \
             \$PIP install -r requirements.txt && \
+            PY=\$(dirname \$PIP)/python && \
+            sudo \$PY -m playwright install-deps chromium && \
+            \$PY -m playwright install chromium && \
             sudo systemctl restart '$EC2_SERVICE' && \
             sleep 3 && \
             sudo systemctl is-active '$EC2_SERVICE'"

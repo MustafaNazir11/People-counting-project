@@ -12,9 +12,9 @@ export default function CameraStatus() {
   ]
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-6">
-      <h3 className="font-semibold">{t('overview.sensorStatus')}</h3>
-      <p className="mt-1 text-sm text-slate-500">
+    <section className="card">
+      <h3 className="text-lg font-extrabold text-[#1E8C86]">{t('overview.sensorStatus')}</h3>
+      <p className="mt-1 text-sm text-[#6B8A87]">
         {t('overview.sensorConnectivity')}
       </p>
 
@@ -22,12 +22,12 @@ export default function CameraStatus() {
         {sensorStatuses.map(([name, status]) => (
           <div key={name} className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <Camera size={18} className="text-slate-400" />
+              <Camera size={18} className="text-[#2BA8A2]" />
               <span className="text-sm">{name}</span>
             </div>
             <span
-              className={`text-xs font-medium ${
-                status === 'Online' ? 'text-emerald-600' : 'text-red-600'
+              className={`rounded-full px-3 py-1 text-xs font-bold ${
+                status === 'Online' ? 'bg-[#27AE60]/15 text-[#1E7D45]' : 'bg-[#EF6C4A]/15 text-[#D45233]'
               }`}
             >
               {status === 'Online' ? t('overview.online') : t('overview.offline')}

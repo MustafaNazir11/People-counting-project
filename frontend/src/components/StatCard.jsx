@@ -1,12 +1,14 @@
-export default function StatCard({ label, value, change, icon: Icon }) {
+export default function StatCard({ label, value, change, icon: Icon, accent = '#3CC4BD' }) {
   return (
-    <article className="rounded-xl border border-slate-200 bg-white p-5">
+    <article className="card" style={{ borderInlineStartColor: accent }}>
       <div className="flex items-center justify-between">
-        <p className="text-sm text-slate-500">{label}</p>
-        <Icon size={19} className="text-slate-400" />
+        <p className="text-sm font-bold text-[#3F5F5C]">{label}</p>
+        <span className="grid h-9 w-9 place-items-center rounded-full" style={{ background: `${accent}26`, color: accent }}>
+          <Icon size={18} aria-hidden="true" />
+        </span>
       </div>
-      <p className="mt-4 text-2xl font-semibold">{value}</p>
-      <p className="mt-2 text-xs text-slate-500">{change}</p>
+      <p className="mt-4 text-3xl font-extrabold tabular-nums text-[#1F3B3A]">{value}</p>
+      <p className="mt-2 text-xs text-[#6B8A87]">{change}</p>
     </article>
   )
 }

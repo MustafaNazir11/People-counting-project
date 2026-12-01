@@ -12,7 +12,7 @@ from app import models
 from app.auth.dependencies import get_current_user
 from app.database import Base, engine
 from app.routers import auth, sensors, stores, platform_admin
-from app.routers import vs125_router
+from app.routers import vs125_router, reports
 from app.services.midnight_reset import run_midnight_reset
 from app.routers.sensors import mark_stale_sensors_offline
 
@@ -104,6 +104,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],  # report downloads read the filename
 )
 
 app.include_router(auth.router)
@@ -111,6 +112,7 @@ app.include_router(stores.router, prefix="/stores", tags=["Stores"])
 app.include_router(sensors.router, prefix="/sensors", tags=["sensors"])
 app.include_router(vs125_router.router)
 app.include_router(platform_admin.router)
+app.include_router(reports.router)
 
 
 @app.get("/protected")

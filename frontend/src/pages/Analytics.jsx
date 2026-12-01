@@ -21,16 +21,20 @@ import {
   StoreComparisonChart,
 } from '../components/analytics/DemographicsCharts'
 import DailyTrafficChart from '../components/analytics/DailyTrafficChart'
+import RegionAnalytics from '../components/analytics/RegionAnalytics'
+
+// shortcut: age charts hidden while the sensor's age classification is unreliable (4–12 bucket); set true after validation.
+const SHOW_AGE_CHARTS = false
 
 function FilterSelect({ label, value, onChange, children, disabled = false }) {
   return (
-    <label className="grid min-w-0 gap-1.5 text-xs font-medium text-[#8f8f8f]">
+    <label className="grid min-w-0 gap-2 text-xs font-medium text-[#6B8A87]">
       {label}
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
-        className="h-10 min-w-0 rounded-md border border-[#ebebeb] bg-white px-3 text-sm font-normal text-[#171717] outline-none focus:border-[#171717] disabled:cursor-not-allowed disabled:bg-[#fafafa] disabled:text-[#a1a1a1]"
+        className="h-10 min-w-0 rounded-lg border border-[#D6EEEC] bg-[#FFF8E7] px-3 text-sm font-normal text-[#1F3B3A] outline-none focus:border-[#2BA8A2] focus:ring-4 focus:ring-[#2BA8A2]/15 disabled:cursor-not-allowed disabled:bg-[#EFF8F7] disabled:text-[#9AB3B0]"
       >
         {children}
       </select>
@@ -49,6 +53,8 @@ export default function Analytics({ token }) {
   const [loading, setLoading]           = useState(true)
   const [loadError, setLoadError]       = useState('')
   const [refreshKey, setRefreshKey]     = useState(0)
+  const [regions, setRegions]           = useState([])
+  const [regionsLoading, setRegionsLoading] = useState(true)
 
   const [storeId, setStoreId]           = useState('all')
   const [sensorId, setSensorId]         = useState('all')
@@ -108,6 +114,22 @@ export default function Analytics({ token }) {
     loadReadings()
     return () => controller.abort()
   }, [token, dateRange, previousRange, refreshKey])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setRegionsLoading(true)
+    const params = new URLSearchParams({ start_date: dateRange.startDate, end_date: dateRange.endDate })
+    apiFetch(`/sensors/vs125/regions?${params}`, token, { signal: controller.signal })
+      .then((data) => setRegions(Array.isArray(data?.regions) ? data.regions : []))
+      .catch((err) => {
+        if (err.name !== 'AbortError') {
+          setRegions([])
+          setLoadError((e) => e || err.message || 'Could not load region data.')
+        }
+      })
+      .finally(() => { if (!controller.signal.aborted) setRegionsLoading(false) })
+    return () => controller.abort()
+  }, [token, dateRange, refreshKey])
 
   // Auto-refresh every 5 minutes
   useEffect(() => {
@@ -187,24 +209,27 @@ export default function Analytics({ token }) {
       }
     }
 
+    const femaleInTotal = femaleIn + Math.max(0, individualIn - maleIn - femaleIn)
+    // Exits can never exceed entries; sensor miscounts would otherwise show impossible numbers.
     return {
       totalIn: individualIn,
       maleIn,
-      femaleIn: femaleIn + Math.max(0, individualIn - maleIn - femaleIn),
-      totalOut: individualOut,
-      maleOut,
-      femaleOut: femaleOut + Math.max(0, individualOut - maleOut - femaleOut),
-      groupIn, groupOut, childrenIn, childrenOut, ageDist,
+      femaleIn: femaleInTotal,
+      totalOut: Math.min(individualOut, individualIn),
+      maleOut: Math.min(maleOut, maleIn),
+      femaleOut: Math.min(femaleOut + Math.max(0, individualOut - maleOut - femaleOut), femaleInTotal),
+      groupIn, groupOut: Math.min(groupOut, groupIn),
+      childrenIn, childrenOut: Math.min(childrenOut, childrenIn), ageDist,
     }
   }, [selectedReadings])
 
-  const previousTotals = useMemo(() =>
-    previousReadings.reduce((acc, row) => ({
+  const previousTotals = useMemo(() => {
+    const acc = previousReadings.reduce((acc, row) => ({
       totalIn:  acc.totalIn  + Number(row.individuals_in  ?? 0),
       totalOut: acc.totalOut + Number(row.individuals_out ?? 0),
-    }), { totalIn: 0, totalOut: 0 }),
-    [previousReadings],
-  )
+    }), { totalIn: 0, totalOut: 0 })
+    return { ...acc, totalOut: Math.min(acc.totalOut, acc.totalIn) }
+  }, [previousReadings])
 
   const dailyData = useMemo(() => {
     const byDate = new Map()
@@ -216,6 +241,7 @@ export default function Analytics({ token }) {
       cur.exits   += Number(row.individuals_out ?? 0)
       byDate.set(d, cur)
     }
+    for (const cur of byDate.values()) cur.exits = Math.min(cur.exits, cur.entries)
     const result = []
     const day  = new Date(`${dateRange.startDate}T00:00:00`)
     const last = new Date(`${dateRange.endDate}T00:00:00`)
@@ -258,6 +284,19 @@ export default function Analytics({ token }) {
     return { total: Math.max(0, net), updatedAt }
   }, [selectedReadings])
 
+  const filteredRegions = useMemo(
+    () => regions.filter((r) =>
+      (storeId  === 'all' || String(r.store_id)  === storeId) &&
+      (sensorId === 'all' || String(r.sensor_id) === sensorId),
+    ),
+    [regions, storeId, sensorId],
+  )
+
+  const regionAgeDist = useMemo(
+    () => filteredRegions.reduce((acc, r) => acc.map((v, i) => v + Number(r.age_dist?.[i] ?? 0)), new Array(8).fill(0)),
+    [filteredRegions],
+  )
+
   // ── Status indicator ────────────────────────────────────────────────────────
   const selectedSensors = availableSensors.filter(
     (s) => sensorId === 'all' || String(s.id) === sensorId,
@@ -293,15 +332,15 @@ export default function Analytics({ token }) {
 
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
-    <div className="space-y-6" style={{ fontFamily: 'Geist, Inter, Arial, sans-serif' }}>
+    <div className="mx-auto max-w-[1440px] space-y-10">
       {/* Header */}
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-semibold tracking-[-1.28px] text-[#171717]">{t('analytics.title')}</h1>
-          <p className="mt-1 text-sm text-[#8f8f8f]">{t('analytics.subtitle')}</p>
+          <h1 className="text-[32px] font-medium leading-10 text-[#1F3B3A]">{t('analytics.title')}</h1>
+          <p className="mt-1 text-sm text-[#6B8A87]">{t('analytics.subtitle')}</p>
         </div>
-        <div className="flex items-center gap-2 rounded-full border border-[#ebebeb] bg-white px-3 py-2 text-sm text-[#4d4d4d]">
-          <span className={`h-2 w-2 shrink-0 rounded-full ${onlineCount > 0 ? 'bg-emerald-500' : 'bg-[#a1a1a1]'}`} />
+        <div className="flex items-center gap-2 rounded-full border border-[#D6EEEC] bg-white px-3 py-2 text-sm text-[#3F5F5C]">
+          <span className={`h-2 w-2 shrink-0 rounded-full ${onlineCount > 0 ? 'bg-emerald-500' : 'bg-[#9AB3B0]'}`} />
           {loading
             ? t('common.loading')
             : occupancy.updatedAt
@@ -311,9 +350,9 @@ export default function Analytics({ token }) {
       </header>
 
       {/* Filters */}
-      <section className="rounded-2xl border border-[#ebebeb] bg-white p-4 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-5">
-        <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-[#171717]">
-          <Store size={17} color="#8f8f8f" aria-hidden="true" />
+      <section className="card">
+        <div className="mb-4 flex items-center gap-2 text-sm font-medium text-[#1F3B3A]">
+          <Store size={16} strokeWidth={1.5} className="text-[#6B8A87]" aria-hidden="true" />
           {t('common.filters')}
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -335,19 +374,19 @@ export default function Analytics({ token }) {
           </FilterSelect>
         </div>
 
-        <div className="my-4 h-px bg-[#f2f2f2]" />
+        <div className="my-4 border-t border-[#1F3B3A]/8" />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             {PRESETS.map((preset) => (
               <button
                 key={preset.label}
                 type="button"
                 onClick={() => applyPreset(preset)}
-                className={`rounded-full border px-3 py-2 text-xs font-medium transition-colors ${
+                className={`h-9 rounded-lg border px-4 text-xs font-medium transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2BA8A2] ${
                   activePreset === preset.label
-                    ? 'border-[#171717] bg-[#171717] text-white'
-                    : 'border-[#ebebeb] bg-white text-[#4d4d4d] hover:bg-[#fafafa]'
+                    ? 'border-[#E6B800] bg-[#FFD23F] text-[#1F3B3A]'
+                    : 'border-[#D6EEEC] bg-white text-[#3F5F5C] hover:bg-[#EFF8F7]'
                 }`}
               >
                 {t(preset.labelKey)}
@@ -359,29 +398,29 @@ export default function Analytics({ token }) {
             onClick={() => setRefreshKey((k) => k + 1)}
             disabled={loading}
             aria-label="Refresh analytics"
-            className="inline-flex h-10 items-center gap-2 rounded-md border border-[#ebebeb] bg-white px-3 text-sm font-medium text-[#4d4d4d] shadow-[0px_1px_1px_rgba(0,0,0,0.04)] transition-colors hover:bg-[#fafafa] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#187873] px-4 text-sm font-medium text-white transition-[background-color,transform] duration-150 ease-out hover:bg-[#156A66] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2BA8A2] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+            <RefreshCw size={16} strokeWidth={1.5} className={loading ? 'animate-spin' : ''} />
             {t('common.refresh')}
           </button>
         </div>
 
         {showCustom && (
-          <div className="mt-4 border-t border-[#f2f2f2] pt-4">
+          <div className="mt-4 border-t border-[#E8F6F5] pt-4">
             <form onSubmit={applyRange} className="flex flex-wrap items-end gap-3">
-              <label className="grid gap-1 text-xs font-medium text-[#8f8f8f]">
+              <label className="grid gap-2 text-xs font-medium text-[#6B8A87]">
                 {t('common.from')}
-                <input type="date" value={draftRange.startDate} onChange={(e) => setDraftRange((r) => ({ ...r, startDate: e.target.value }))} required className="h-10 rounded-md border border-[#ebebeb] bg-white px-3 text-sm text-[#171717] outline-none focus:border-[#171717]" />
+                <input type="date" value={draftRange.startDate} onChange={(e) => setDraftRange((r) => ({ ...r, startDate: e.target.value }))} required className="h-10 rounded-lg border border-[#D6EEEC] bg-[#FFF8E7] px-3 text-sm text-[#1F3B3A] outline-none focus:border-[#2BA8A2] focus:ring-4 focus:ring-[#2BA8A2]/15" />
               </label>
-              <label className="grid gap-1 text-xs font-medium text-[#8f8f8f]">
+              <label className="grid gap-2 text-xs font-medium text-[#6B8A87]">
                 {t('common.to')}
-                <input type="date" value={draftRange.endDate} onChange={(e) => setDraftRange((r) => ({ ...r, endDate: e.target.value }))} required className="h-10 rounded-md border border-[#ebebeb] bg-white px-3 text-sm text-[#171717] outline-none focus:border-[#171717]" />
+                <input type="date" value={draftRange.endDate} onChange={(e) => setDraftRange((r) => ({ ...r, endDate: e.target.value }))} required className="h-10 rounded-lg border border-[#D6EEEC] bg-[#FFF8E7] px-3 text-sm text-[#1F3B3A] outline-none focus:border-[#2BA8A2] focus:ring-4 focus:ring-[#2BA8A2]/15" />
               </label>
-              <button type="submit" className="inline-flex h-10 items-center gap-2 rounded-md bg-[#171717] px-3 text-sm font-medium text-white transition-opacity hover:opacity-80">
-                <CalendarDays size={15} />
+              <button type="submit" className="btn-gold h-10">
+                <CalendarDays size={16} strokeWidth={1.5} aria-hidden="true" />
                 {t('common.applyDates')}
               </button>
-              {rangeError && <p role="alert" className="basis-full text-xs text-[#ee0000]">{rangeError}</p>}
+              {rangeError && <p role="alert" className="basis-full text-xs text-[#E74C3C]">{rangeError}</p>}
             </form>
           </div>
         )}
@@ -389,8 +428,8 @@ export default function Analytics({ token }) {
 
       {/* Errors */}
       {(loadError || storesError || sensorsError) && (
-        <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          <AlertCircle size={17} className="mt-0.5 shrink-0" />
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <AlertCircle size={16} strokeWidth={1.5} className="mt-0.5 shrink-0" aria-hidden="true" />
           <div className="space-y-1">
             {loadError    && <p>{loadError}</p>}
             {storesError  && <p>{t('common.store')}  {storesError}</p>}
@@ -410,20 +449,46 @@ export default function Analytics({ token }) {
         occupancyUpdatedAt={occupancy.updatedAt}
       />
 
-      <GenderDistribution totals={totals} loading={loading} />
+      <section className="space-y-4">
+        <p className="eyebrow">{t('analytics.groupTrends')}</p>
+        <DailyTrafficChart
+          data={dailyData}
+          loading={loading}
+          startDate={dateRange.startDate}
+          endDate={dateRange.endDate}
+        />
+        <StoreComparisonChart data={storeComparisonData} loading={loading} />
+      </section>
 
-      <ChildrenAnalytics loading={loading} totals={totals} />
+      <section className="space-y-4">
+        <p className="eyebrow">{t('analytics.groupDemographics')}</p>
+        <GenderDistribution totals={totals} loading={loading} />
+        <div className={`grid items-start gap-4 ${SHOW_AGE_CHARTS ? 'xl:grid-cols-3' : ''}`}>
+          {SHOW_AGE_CHARTS && (
+            <div className="min-w-0 xl:col-span-2">
+              <AgeDistribution ageDist={totals.ageDist} loading={loading} />
+            </div>
+          )}
+          <ChildrenAnalytics loading={loading} totals={totals} />
+        </div>
+      </section>
 
-      <AgeDistribution ageDist={totals.ageDist} loading={loading} />
-
-      <StoreComparisonChart data={storeComparisonData} loading={loading} />
-
-      <DailyTrafficChart
-        data={dailyData}
-        loading={loading}
-        startDate={dateRange.startDate}
-        endDate={dateRange.endDate}
-      />
+      <section className="space-y-4">
+        <p className="eyebrow">{t('analytics.groupRegions')}</p>
+        <div className={`grid items-start gap-4 ${SHOW_AGE_CHARTS ? '2xl:grid-cols-2' : ''}`}>
+          <RegionAnalytics regions={filteredRegions} loading={regionsLoading} />
+          {SHOW_AGE_CHARTS && (
+            <AgeDistribution
+              ageDist={regionAgeDist}
+              loading={regionsLoading}
+              title={t('analytics.regionAgeDistribution')}
+              description={t('analytics.regionAgeDistributionDesc')}
+              countLabel={t('analytics.regionVisitors')}
+              note={(count) => t('analytics.regionAgeDistNote', { count })}
+            />
+          )}
+        </div>
+      </section>
     </div>
   )
 }

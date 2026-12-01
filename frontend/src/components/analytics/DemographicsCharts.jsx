@@ -2,7 +2,6 @@ import { useState } from 'react'
 import {
   ArrowDownRight,
   ArrowUpRight,
-  Baby,
   BarChart2,
   Mars,
   PieChart as PieChartIcon,
@@ -25,11 +24,13 @@ import { useTranslation } from 'react-i18next'
 import { arNum } from '../../utils/arNum'
 import {
   AGE_BUCKET_KEYS,
-  AGE_PIE_COLORS,
-  CHILD_COLOR,
+  ENTRY_COLOR,
   FEMALE_COLOR,
   GENDER_PIE_COLORS,
   MALE_COLOR,
+  NEUTRAL_FILL,
+  axisTick,
+  kFormat,
   tooltipStyle,
 } from './analyticsHelpers'
 import SectionHeading from './SectionHeading'
@@ -52,7 +53,70 @@ function FemaleSilhouette() {
   )
 }
 
+// ─── Shared view toggle ───────────────────────────────────────────────────────
+export function ViewToggle({ value, onChange, options }) {
+  return (
+    <div className="flex gap-1 rounded-lg border border-[#D6EEEC] bg-[#E8F6F5] p-1">
+      {options.map(({ key, icon: Icon, label }) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => onChange(key)}
+          aria-pressed={value === key}
+          className={`flex h-7 items-center gap-1.5 rounded px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#2BA8A2] ${
+            value === key
+              ? 'bg-white text-[#1F3B3A] shadow-[0_1px_2px_rgba(31,59,58,0.08)]'
+              : 'text-[#6B8A87] hover:text-[#3F5F5C]'
+          }`}
+        >
+          <Icon size={14} strokeWidth={1.5} aria-hidden="true" />
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function EmptyRing({ height }) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex items-center justify-center" style={{ height }}>
+      <div className="relative flex items-center justify-center">
+        <svg width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">
+          <circle cx="60" cy="60" r="46" fill="none" stroke="#D6EEEC" strokeWidth="16" />
+        </svg>
+        <p className="absolute text-xs text-[#9AB3B0]">{t('common.noData')}</p>
+      </div>
+    </div>
+  )
+}
+
 // ─── Gender Distribution ──────────────────────────────────────────────────────
+function GenderTile({ icon: Icon, label, count, percent, color, loading, Silhouette }) {
+  return (
+    <div className="flex flex-col gap-4 rounded-lg border border-[#D6EEEC] bg-[#EFF8F7] p-5">
+      <div className="flex items-center gap-2 text-sm font-medium text-[#3F5F5C]">
+        <Icon size={16} strokeWidth={1.5} className="text-[#6B8A87]" aria-hidden="true" />
+        {label}
+      </div>
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <p className="text-3xl font-medium tabular-nums tracking-[-0.8px] text-[#1F3B3A]">
+            {loading ? '—' : arNum(count)}
+          </p>
+          <p className="mt-1 text-sm tabular-nums text-[#6B8A87]">
+            {loading ? '—' : `${arNum(percent.toFixed(1))}%`}
+          </p>
+        </div>
+        <div className="h-20 w-10 shrink-0"><Silhouette /></div>
+      </div>
+      <div className="h-1 w-full overflow-hidden rounded-full bg-[#D6EEEC]">
+        <div className="h-full rounded-full" style={{ width: `${Math.min(100, percent)}%`, backgroundColor: color }} />
+      </div>
+    </div>
+  )
+}
+
 export function GenderDistribution({ totals, loading }) {
   const { t } = useTranslation()
   const [chartView, setChartView] = useState('bar')
@@ -63,10 +127,10 @@ export function GenderDistribution({ totals, loading }) {
   const hasData     = total > 0
 
   const malePercent   = hasData ? (maleCount   / total) * 100 : 0
-  const femalePercent = hasData ? (femaleCount  / total) * 100 : 0
+  const femalePercent = hasData ? (femaleCount / total) * 100 : 0
 
   const barData = [
-    { label: t('analytics.male'),   value: maleCount,  color: MALE_COLOR },
+    { label: t('analytics.male'),   value: maleCount,   color: MALE_COLOR },
     { label: t('analytics.female'), value: femaleCount, color: FEMALE_COLOR },
   ]
   const pieData = [
@@ -75,94 +139,40 @@ export function GenderDistribution({ totals, loading }) {
   ]
 
   return (
-    <section className="rounded-2xl border border-[#ebebeb] bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
+    <section className="card">
       <SectionHeading
         title={t('analytics.genderDistribution')}
         description={t('analytics.genderDistributionDesc')}
       />
       <div className="grid gap-4 lg:grid-cols-3">
-        {/* Male tile */}
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-[#e8f0ff] bg-[#f5f9ff] p-5">
-          <div className="flex w-full items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#dbeafe]">
-              <Mars size={14} color={MALE_COLOR} />
-            </div>
-            <span className="text-sm font-semibold text-[#0070f3]">{t('analytics.male')}</span>
-          </div>
-          <div className="flex h-24 w-12 items-center justify-center"><MaleSilhouette /></div>
-          <div className="text-center">
-            <p className="text-3xl font-semibold tabular-nums tracking-tight text-[#171717]">
-              {loading ? '—' : arNum(maleCount)}
-            </p>
-            <p className="mt-0.5 text-lg font-medium tabular-nums text-[#0070f3]">
-              {loading ? '—' : `${arNum(malePercent.toFixed(1))}%`}
-            </p>
-          </div>
-          <div className="w-full">
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#dbeafe]">
-              <div className="h-full rounded-full bg-[#0070f3] transition-all duration-500" style={{ width: `${Math.min(100, malePercent)}%` }} />
-            </div>
-          </div>
-        </div>
+        <GenderTile icon={Mars}  label={t('analytics.male')}   count={maleCount}   percent={malePercent}   color={MALE_COLOR}   loading={loading} Silhouette={MaleSilhouette} />
+        <GenderTile icon={Venus} label={t('analytics.female')} count={femaleCount} percent={femalePercent} color={FEMALE_COLOR} loading={loading} Silhouette={FemaleSilhouette} />
 
-        {/* Female tile */}
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-[#ffe4f0] bg-[#fff5f9] p-5">
-          <div className="flex w-full items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#fce7f3]">
-              <Venus size={14} color={FEMALE_COLOR} />
-            </div>
-            <span className="text-sm font-semibold text-[#eb367f]">{t('analytics.female')}</span>
-          </div>
-          <div className="flex h-24 w-12 items-center justify-center"><FemaleSilhouette /></div>
-          <div className="text-center">
-            <p className="text-3xl font-semibold tabular-nums tracking-tight text-[#171717]">
-              {loading ? '—' : arNum(femaleCount)}
-            </p>
-            <p className="mt-0.5 text-lg font-medium tabular-nums text-[#eb367f]">
-              {loading ? '—' : `${arNum(femalePercent.toFixed(1))}%`}
-            </p>
-          </div>
-          <div className="w-full">
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#fce7f3]">
-              <div className="h-full rounded-full bg-[#eb367f] transition-all duration-500" style={{ width: `${Math.min(100, femalePercent)}%` }} />
-            </div>
-          </div>
-        </div>
-
-        {/* Chart tile */}
-        <div className="rounded-xl border border-[#ebebeb] bg-white p-5">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <p className="text-sm font-semibold text-[#171717]">{t('analytics.genderAnalytics')}</p>
-            <div className="flex gap-0.5 rounded-lg border border-[#ebebeb] bg-[#fafafa] p-0.5">
-              {[
-                { key: 'bar', icon: <BarChart2 size={11} />, label: t('analytics.graph') },
-                { key: 'pie', icon: <PieChartIcon size={11} />, label: t('analytics.pieChart') },
-              ].map(({ key, icon, label }) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setChartView(key)}
-                  aria-pressed={chartView === key}
-                  className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${chartView === key ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-[#8f8f8f] hover:text-[#4d4d4d]'}`}
-                >
-                  {icon}{label}
-                </button>
-              ))}
-            </div>
+        <div className="rounded-lg border border-[#D6EEEC] bg-white p-5">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <p className="text-sm font-medium text-[#3F5F5C]">{t('analytics.genderAnalytics')}</p>
+            <ViewToggle
+              value={chartView}
+              onChange={setChartView}
+              options={[
+                { key: 'bar', icon: BarChart2,    label: t('analytics.graph') },
+                { key: 'pie', icon: PieChartIcon, label: t('analytics.pieChart') },
+              ]}
+            />
           </div>
 
           {loading ? (
-            <div className="flex h-[180px] items-center justify-center text-sm text-[#8f8f8f]">{t('common.loading')}</div>
+            <div className="flex h-[180px] items-center justify-center text-sm text-[#6B8A87]">{t('common.loading')}</div>
           ) : chartView === 'bar' ? (
             <div className="h-[180px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={barData} margin={{ top: 8, right: 8, left: 16, bottom: 24 }}>
-                  <CartesianGrid stroke="#f2f2f2" vertical={false} />
-                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 11 }} label={{ value: t('analytics.gender'), position: 'insideBottom', offset: -12, fill: '#4d4d4d', fontSize: 12, fontWeight: 500 }} />
-                  <YAxis tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 10 }} tickFormatter={(v) => v >= 1000 ? `${arNum((v / 1000).toFixed(1))}k` : arNum(v)} allowDecimals={false} domain={hasData ? [0, 'auto'] : [0, 10]} label={{ value: t('analytics.visitorCount'), angle: -90, position: 'insideLeft', offset: 10, fill: '#4d4d4d', fontSize: 12, fontWeight: 500 }} />
-                  <Tooltip contentStyle={tooltipStyle} formatter={(v) => [arNum(v)]} />
-                  <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={52}>
-                    {barData.map((entry, i) => <Cell key={i} fill={hasData ? entry.color : '#e5e7eb'} />)}
+                <BarChart data={barData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid stroke="#E8F6F5" vertical={false} />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} />
+                  <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} allowDecimals={false} width={40} domain={hasData ? [0, 'auto'] : [0, 10]} />
+                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#EFF8F7' }} formatter={(v) => [arNum(v)]} />
+                  <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48}>
+                    {barData.map((entry, i) => <Cell key={i} fill={hasData ? entry.color : '#D6EEEC'} />)}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -171,33 +181,26 @@ export function GenderDistribution({ totals, loading }) {
             <div className="h-[180px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
-                  <Pie data={pieData} cx="50%" cy="50%" innerRadius={42} outerRadius={66} paddingAngle={3} dataKey="value">
+                  <Pie data={pieData} cx="50%" cy="50%" innerRadius={44} outerRadius={68} paddingAngle={2} stroke="#fff" dataKey="value">
                     {pieData.map((_, i) => <Cell key={i} fill={GENDER_PIE_COLORS[i % GENDER_PIE_COLORS.length]} />)}
                   </Pie>
                   <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => [arNum(v), name]} />
-                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 11, color: '#8f8f8f' }} />
+                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: '#6B8A87' }} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="flex h-[180px] items-center justify-center">
-              <div className="relative flex items-center justify-center">
-                <svg width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">
-                  <circle cx="60" cy="60" r="46" fill="none" stroke="#e5e7eb" strokeWidth="16" />
-                </svg>
-                <p className="absolute text-[11px] text-[#a1a1a1]">{t('common.noData')}</p>
-              </div>
-            </div>
+            <EmptyRing height={180} />
           )}
 
           {!loading && (
-            <p className="mt-2 text-[11px] text-[#a1a1a1]">
+            <p className="mt-2 text-xs text-[#6B8A87]">
               {hasData ? t('analytics.basedOnEntries', { count: arNum(total) }) : t('analytics.noEntriesRange')}
             </p>
           )}
         </div>
       </div>
-      <p className="mt-4 text-xs text-[#8f8f8f]">{t('analytics.genderPercentNote')}</p>
+      <p className="mt-4 text-xs text-[#6B8A87]">{t('analytics.genderPercentNote')}</p>
     </section>
   )
 }
@@ -206,100 +209,87 @@ export function GenderDistribution({ totals, loading }) {
 export function AgeDistribution({ ageDist, loading, title, description, countLabel, note }) {
   const { t } = useTranslation()
   countLabel ??= t('analytics.entries')
-  const [chartView, setChartView] = useState('pie')
+  const [chartView, setChartView] = useState('bar')
 
+  const values = AGE_BUCKET_KEYS.map((_, i) => ageDist[i] ?? 0)
+  const max = Math.max(...values)
   const buckets = AGE_BUCKET_KEYS.map((key, i) => ({
     key,
     label: t(`analytics.ageBuckets.${key}`),
-    value: ageDist[i] ?? 0,
-    color: AGE_PIE_COLORS[i],
+    value: values[i],
+    // One accent per chart: the largest age group leads, the rest stay neutral
+    color: max > 0 && values[i] === max ? ENTRY_COLOR : NEUTRAL_FILL,
   }))
 
-  const total = buckets.reduce((sum, b) => sum + b.value, 0)
+  const total = values.reduce((sum, v) => sum + v, 0)
   const hasData = total > 0
   const pieData = buckets.filter((b) => b.value > 0)
+  const pct = (v) => `${arNum(((v / total) * 100).toFixed(0))}%`
 
   return (
-    <section className="rounded-2xl border border-[#ebebeb] bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
+    <section className="card">
       <SectionHeading
         title={title ?? t('analytics.ageDistribution')}
         description={description ?? t('analytics.ageDistributionDesc')}
         action={
-          <div className="flex gap-0.5 rounded-lg border border-[#ebebeb] bg-[#fafafa] p-0.5">
-            {[
-              { key: 'pie', icon: <PieChartIcon size={11} />, label: t('analytics.pieChart') },
-              { key: 'bar', icon: <BarChart2 size={11} />, label: t('analytics.graph') },
-            ].map(({ key, icon, label }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setChartView(key)}
-                aria-pressed={chartView === key}
-                className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${chartView === key ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-[#8f8f8f] hover:text-[#4d4d4d]'}`}
-              >
-                {icon}{label}
-              </button>
-            ))}
-          </div>
+          <ViewToggle
+            value={chartView}
+            onChange={setChartView}
+            options={[
+              { key: 'bar', icon: BarChart2,    label: t('analytics.graph') },
+              { key: 'pie', icon: PieChartIcon, label: t('analytics.pieChart') },
+            ]}
+          />
         }
       />
 
       {loading ? (
-        <div className="flex h-[320px] items-center justify-center text-sm text-[#8f8f8f]">{t('common.loading')}</div>
+        <div className="flex h-[280px] items-center justify-center text-sm text-[#6B8A87]">{t('common.loading')}</div>
       ) : !hasData ? (
-        <div className="flex h-[320px] flex-col items-center justify-center gap-3">
-          <div className="relative flex items-center justify-center">
-            <svg width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">
-              <circle cx="60" cy="60" r="46" fill="none" stroke="#e5e7eb" strokeWidth="16" />
-            </svg>
-            <p className="absolute text-[11px] text-[#a1a1a1]">{t('common.noData')}</p>
-          </div>
-          <p className="text-sm text-[#8f8f8f]">{t('analytics.noAgeDataRange')}</p>
+        <div>
+          <EmptyRing height={240} />
+          <p className="text-center text-sm text-[#6B8A87]">{t('analytics.noAgeDataRange')}</p>
         </div>
       ) : chartView === 'pie' ? (
-        <div className="grid gap-6 lg:grid-cols-[1fr_auto]">
-          <div className="h-[320px] w-full">
+        <div className="grid items-center gap-6 lg:grid-cols-[1fr_280px]">
+          <div className="h-[280px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie data={pieData} cx="50%" cy="50%" innerRadius={72} outerRadius={110} paddingAngle={2} dataKey="value">
+                <Pie data={pieData} cx="50%" cy="50%" innerRadius={72} outerRadius={108} paddingAngle={1} stroke="#fff" strokeWidth={2} dataKey="value">
                   {pieData.map((entry) => <Cell key={entry.key} fill={entry.color} />)}
                 </Pie>
-                <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => [`${arNum(v)} (${arNum(((v / total) * 100).toFixed(1))}%)`, name]} />
-                <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 11, color: '#8f8f8f' }} />
+                <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => [`${arNum(v)} (${pct(v)})`, name]} />
               </PieChart>
             </ResponsiveContainer>
           </div>
-          <div className="flex w-[300px] flex-col justify-center">
-            {/* Column headers */}
-            <div className="mb-2 flex items-center gap-3 border-b border-[#ebebeb] pb-2">
-              <span className="h-2.5 w-2.5 shrink-0 opacity-0" aria-hidden="true" />
-              <span className="min-w-0 flex-1 text-xs font-semibold uppercase tracking-wide text-[#8f8f8f]">{t('analytics.ageGroup')}</span>
-              <span className="w-12 text-right text-xs font-semibold uppercase tracking-wide text-[#8f8f8f]">{countLabel}</span>
-              <span className="w-10 text-right text-xs font-semibold uppercase tracking-wide text-[#8f8f8f]">%</span>
+          <div>
+            <div className="mb-2 flex items-center gap-3 border-b border-[#D6EEEC] pb-2 text-xs font-medium text-[#6B8A87]">
+              <span className="w-2 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1">{t('analytics.ageGroup')}</span>
+              <span className="w-12 text-end">{countLabel}</span>
+              <span className="w-10 text-end">%</span>
             </div>
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-2">
               {buckets.map((b) => (
-                <div key={b.key} className="flex items-center gap-3">
-                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: b.color }} aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate text-sm text-[#4d4d4d]">{b.label}</span>
-                  <span className="w-12 text-right tabular-nums text-sm font-medium text-[#171717]">{arNum(b.value)}</span>
-                  <span className="w-10 text-right tabular-nums text-xs text-[#8f8f8f]">
-                    {total > 0 ? `${arNum(((b.value / total) * 100).toFixed(0))}%` : '—'}
-                  </span>
+                <div key={b.key} className="flex h-6 items-center gap-3 text-sm">
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: b.color }} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate text-[#3F5F5C]">{b.label}</span>
+                  <span className="w-12 text-end tabular-nums text-[#1F3B3A]">{arNum(b.value)}</span>
+                  <span className="w-10 text-end tabular-nums text-xs text-[#6B8A87]">{pct(b.value)}</span>
                 </div>
               ))}
             </div>
           </div>
         </div>
       ) : (
-        <div className="h-[320px] w-full">
+        <div className="h-[280px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={buckets} margin={{ top: 8, right: 12, left: 4, bottom: 32 }}>
-              <CartesianGrid stroke="#f2f2f2" vertical={false} />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 10 }} angle={-20} textAnchor="end" height={52} label={{ value: t('analytics.ageGroup'), position: 'insideBottom', offset: -20, fill: '#4d4d4d', fontSize: 12, fontWeight: 500 }} />
-              <YAxis tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 10 }} tickFormatter={(v) => v >= 1000 ? `${arNum((v / 1000).toFixed(1))}k` : arNum(v)} allowDecimals={false} width={48} domain={hasData ? [0, 'auto'] : [0, 10]} label={{ value: t('analytics.visitorCount'), angle: -90, position: 'insideLeft', offset: 10, fill: '#4d4d4d', fontSize: 12, fontWeight: 500 }} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(v) => [arNum(v), countLabel]} />
-              <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={48}>
+            <BarChart data={buckets} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="#E8F6F5" vertical={false} />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ ...axisTick, fontSize: 10 }} angle={-20} textAnchor="end" height={52} />
+              <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} allowDecimals={false} width={44} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#EFF8F7' }} formatter={(v) => [`${arNum(v)} (${pct(v)})`, countLabel]} />
+              <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={44}>
                 {buckets.map((entry) => <Cell key={entry.key} fill={entry.color} />)}
               </Bar>
             </BarChart>
@@ -308,7 +298,7 @@ export function AgeDistribution({ ageDist, loading, title, description, countLab
       )}
 
       {hasData && !loading && (
-        <p className="mt-4 text-xs text-[#8f8f8f]">{note ? note(arNum(total)) : t('analytics.ageDistNote', { count: arNum(total) })}</p>
+        <p className="mt-4 text-xs text-[#6B8A87]">{note ? note(arNum(total)) : t('analytics.ageDistNote', { count: arNum(total) })}</p>
       )}
     </section>
   )
@@ -320,34 +310,29 @@ export function ChildrenAnalytics({ loading, totals }) {
   const hasData = (totals?.childrenIn ?? 0) > 0 || (totals?.childrenOut ?? 0) > 0
 
   return (
-    <section className="rounded-2xl border border-[#ebebeb] bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
+    <section className="card">
       <SectionHeading
         title={t('analytics.childrenAnalytics')}
         description={t('analytics.childrenAnalyticsDesc')}
       />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
         {[
           { label: t('analytics.childrenEntries'), icon: ArrowDownRight, value: totals?.childrenIn  ?? 0 },
           { label: t('analytics.childrenExits'),   icon: ArrowUpRight,   value: totals?.childrenOut ?? 0 },
         ].map(({ label, icon: Icon, value }) => (
-          <div key={label} className="rounded-xl border border-[#f2f2f2] bg-[#fafafa] p-4">
-            <div className="flex items-center gap-2">
-              <Baby size={19} color={CHILD_COLOR} aria-hidden="true" />
-              <h3 className="text-sm font-medium text-[#4d4d4d]">{label}</h3>
+          <div key={label} className="rounded-lg border border-[#D6EEEC] bg-[#EFF8F7] p-5">
+            <div className="flex items-center gap-2 text-sm font-medium text-[#3F5F5C]">
+              <Icon size={16} strokeWidth={1.5} className="text-[#6B8A87] rtl:-scale-x-100" aria-hidden="true" />
+              {label}
             </div>
-            <div className="mt-4 flex items-center justify-between gap-3">
-              <span className="text-2xl font-semibold text-[#171717] tabular-nums">
-                {loading ? '—' : arNum(value)}
-              </span>
-              <Icon size={18} color={CHILD_COLOR} aria-hidden="true" />
-            </div>
+            <p className="mt-3 text-3xl font-medium tabular-nums tracking-[-0.8px] text-[#1F3B3A]">
+              {loading ? '—' : arNum(value)}
+            </p>
           </div>
         ))}
       </div>
       {!loading && !hasData && (
-        <p className="mt-4 rounded-lg bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-800">
-          {t('analytics.noChildrenRange')}
-        </p>
+        <p className="mt-4 text-sm text-[#6B8A87]">{t('analytics.noChildrenRange')}</p>
       )}
     </section>
   )
@@ -358,9 +343,9 @@ export function StoreComparisonChart({ data, loading }) {
   const { t } = useTranslation()
 
   const emptyState = (message) => (
-    <section className="rounded-2xl border border-[#ebebeb] bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
+    <section className="card">
       <SectionHeading title={t('analytics.storeComparison')} description={t('analytics.storeComparisonDesc')} />
-      <div className="flex h-[300px] items-center justify-center rounded-xl border border-dashed border-[#ebebeb] text-sm text-[#8f8f8f]">
+      <div className="flex h-[240px] items-center justify-center rounded-lg border border-dashed border-[#D6EEEC] text-sm text-[#6B8A87]">
         {message}
       </div>
     </section>
@@ -370,16 +355,19 @@ export function StoreComparisonChart({ data, loading }) {
   if (!data.length) return emptyState(t('analytics.noStoreTraffic'))
 
   return (
-    <section className="rounded-2xl border border-[#ebebeb] bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
+    <section className="card">
       <SectionHeading title={t('analytics.storeComparison')} description={t('analytics.storeComparisonDesc')} />
-      <div className="h-[320px] w-full">
+      <div className="h-[240px] w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 16, right: 12, left: 20, bottom: 40 }}>
-            <CartesianGrid stroke="#f2f2f2" vertical={false} />
-            <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 11 }} angle={-18} textAnchor="end" height={56} label={{ value: t('common.store'), position: 'insideBottom', offset: -4, fill: '#4d4d4d', fontSize: 12, fontWeight: 500 }} />
-            <YAxis tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 11 }} tickFormatter={(v) => v >= 1000 ? `${arNum((v / 1000).toFixed(1))}k` : arNum(v)} width={52} allowDecimals={false} label={{ value: t('analytics.visitorsEntered'), angle: -90, position: 'insideLeft', offset: 10, fill: '#4d4d4d', fontSize: 12, fontWeight: 500 }} />
-            <Tooltip contentStyle={tooltipStyle} labelStyle={{ color: '#4d4d4d', fontWeight: 600 }} formatter={(v) => [arNum(v), t('analytics.totalPeopleEntered')]} />
-            <Bar dataKey="total" radius={[8, 8, 0, 0]} fill="#0070f3" />
+          <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <CartesianGrid stroke="#E8F6F5" vertical={false} />
+            <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} />
+            <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} width={44} allowDecimals={false} />
+            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#EFF8F7' }} labelStyle={{ color: '#3F5F5C', fontWeight: 500 }} formatter={(v) => [arNum(v), t('analytics.totalPeopleEntered')]} />
+            <Bar dataKey="total" radius={[4, 4, 0, 0]} maxBarSize={56}>
+              {/* data is sorted by total, so the busiest store leads */}
+              {data.map((d, i) => <Cell key={d.name} fill={i === 0 && d.total > 0 ? ENTRY_COLOR : NEUTRAL_FILL} />)}
+            </Bar>
           </BarChart>
         </ResponsiveContainer>
       </div>

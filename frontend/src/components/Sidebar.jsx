@@ -25,7 +25,7 @@ export default function Sidebar({ activePage, setActivePage }) {
 
   return (
     <>
-      <aside className="flex min-h-screen w-64 shrink-0 flex-col border-r border-slate-200 bg-white p-5">
+      <aside className="flex min-h-screen w-64 shrink-0 flex-col border-r border-[#ebebeb] bg-white p-5">
         <div className="mb-10 flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white">
             HM

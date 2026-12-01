@@ -1,32 +1,51 @@
 import { AlertCircle, ArrowDownRight, ArrowUpRight, Baby, Mars, Users, Venus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { arNum } from '../../utils/arNum'
-import { ENTRY_COLOR, MALE_COLOR, FEMALE_COLOR, CHILD_COLOR, formatUpdatedAt } from './analyticsHelpers'
+import { formatUpdatedAt } from './analyticsHelpers'
 
-function TrendBadge({ value }) {
-  if (value === undefined) return null
+function Trend({ value }) {
+  const { t } = useTranslation()
+  if (value === undefined) return <p className="mb-6 mt-2 h-5 text-sm text-[#9AB3B0]">—</p>
   const positive = value >= 0
+  const Icon = positive ? ArrowUpRight : ArrowDownRight
   return (
-    <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-medium ${positive ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
-      {positive ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />}
-      {arNum(Math.abs(value))}%
-    </span>
+    <p className="mb-6 mt-2 flex h-5 items-center gap-1 text-sm text-[#6B8A87]">
+      <span className={`inline-flex items-center gap-0.5 font-medium tabular-nums ${positive ? 'text-emerald-700' : 'text-rose-700'}`}>
+        <Icon size={14} strokeWidth={1.5} aria-hidden="true" />
+        <bdi dir="ltr">{arNum(Math.abs(value))}%</bdi>
+      </span>
+      {t('analytics.vsPrevious')}
+    </p>
   )
 }
 
-function Metric({ icon: Icon, label, value, color, loading, unavailable = false }) {
+function Metric({ icon: Icon, label, value, loading }) {
   return (
     <div className="min-w-0">
-      <div className="flex items-center gap-1.5">
-        <Icon size={16} strokeWidth={1.8} style={{ color }} aria-hidden="true" className="shrink-0" />
-        <p className="text-sm font-medium text-[#4d4d4d]">{label}</p>
+      <div className="flex items-center gap-2 text-sm text-[#6B8A87]">
+        <Icon size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
+        <span className="truncate">{label}</span>
       </div>
-      <p className="mt-1.5 pl-[22px] text-xl font-semibold tabular-nums tracking-tight text-[#171717]">
-        {loading ? '—' : unavailable ? 'N/A' : arNum(value)}
+      <p className="mt-1 ps-6 text-lg font-medium tabular-nums text-[#1F3B3A]">
+        {loading ? '—' : arNum(value)}
       </p>
     </div>
   )
 }
+
+function CardHeader({ label, icon: Icon, live = false }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <h3 className="flex items-center gap-2 text-sm font-medium text-[#3F5F5C]">
+        {live && <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />}
+        {label}
+      </h3>
+      <Icon size={16} strokeWidth={1.5} className="text-[#9AB3B0] rtl:-scale-x-100" aria-hidden="true" />
+    </div>
+  )
+}
+
+const figure = 'mt-4 text-5xl font-medium leading-none tracking-[-1px] text-[#1F3B3A] tabular-nums'
 
 export default function TrafficCards({ loading, totals, previousTotals, occupancyLoading, occupancyError, occupancy, occupancyUpdatedAt }) {
   const { t } = useTranslation()
@@ -38,122 +57,70 @@ export default function TrafficCards({ loading, totals, previousTotals, occupanc
     : undefined
   const shown = (value) => loading ? '—' : arNum(value)
 
-  const occupancyValue = occupancyLoading
+  // Errors show in the alert above the figure, so the figure itself stays a dash
+  const occupancyValue = occupancyLoading || occupancyError || occupancy.total === null
     ? '—'
-    : occupancyError
-    ? 'Error'
-    : occupancy.total === null
-    ? 'N/A'
     : arNum(occupancy.total)
+  const isLive = !occupancyLoading && !occupancyError && occupancy.total !== null
 
-  const cardClass = 'relative flex h-full min-h-[300px] flex-col overflow-hidden rounded-2xl border border-[#ebebeb] bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6'
+  const cardClass = 'card flex h-full min-h-[264px] flex-col'
+  // The live occupancy card is the one bright element: solid cream with a gold hairline
+  const liveCard = '!border-[#FFD23F] !bg-[#FFF8E7]'
+  const breakdown = (male, female, children) => (
+    <div className="mt-auto grid grid-cols-3 gap-4 border-t border-[#D6EEEC] pt-4">
+      <Metric icon={Mars}  label={t('analytics.male')}     value={male}     loading={loading} />
+      <Metric icon={Venus} label={t('analytics.female')}   value={female}   loading={loading} />
+      <Metric icon={Baby}  label={t('analytics.children')} value={children} loading={loading} />
+    </div>
+  )
 
   return (
-    <section aria-label="Visitor totals" className="space-y-3">
+    <section aria-label="Visitor totals" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-medium uppercase tracking-[0.1em] text-[#8f8f8f]">{t('analytics.trafficOverview')}</p>
+        <p className="eyebrow">{t('analytics.trafficOverview')}</p>
         {occupancyUpdatedAt && (
-          <span className="rounded-full border border-[#ebebeb] bg-[#fafafa] px-2.5 py-1 text-[11px] text-[#8f8f8f]">
+          <span className="font-mono text-xs text-[#6B8A87]">
             {t('common.snapshot')} · {formatUpdatedAt(occupancyUpdatedAt)}
           </span>
         )}
       </div>
 
-      <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {/* IN card */}
+      <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-[5fr_5fr_4fr_4fr]">
         <article className={cardClass}>
-          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#007cf0] to-[#00dfd8]" />
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-semibold tracking-tight text-[#171717]">{t('analytics.cardIn')}</h2>
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#e8f9f0]">
-                  <ArrowDownRight size={15} color="#16a34a" strokeWidth={2.5} />
-                </span>
-              </div>
-              <p className="mt-1 text-sm text-[#8f8f8f]">{t('analytics.totalEntries')}</p>
-            </div>
-            <TrendBadge value={growthIn} />
-          </div>
-          <p className="mt-4 text-5xl font-semibold leading-none tracking-[-1.8px] text-[#171717] tabular-nums">
-            {shown(totals.totalIn)}
-          </p>
-          <div className="mt-auto grid grid-cols-3 border-t border-[#ebebeb] pt-5">
-            <div className="flex justify-center"><Metric icon={Mars} label={t('analytics.male')} value={totals.maleIn} loading={loading} color={MALE_COLOR} /></div>
-            <div className="flex justify-center border-x border-[#f2f2f2]"><Metric icon={Venus} label={t('analytics.female')} value={totals.femaleIn} loading={loading} color={FEMALE_COLOR} /></div>
-            <div className="flex justify-center"><Metric icon={Baby} label={t('analytics.children')} value={totals.childrenIn} loading={loading} color={CHILD_COLOR} /></div>
-          </div>
+          <CardHeader label={t('analytics.cardIn')} icon={ArrowDownRight} />
+          <p className={figure}>{shown(totals.totalIn)}</p>
+          <Trend value={growthIn} />
+          {breakdown(totals.maleIn, totals.femaleIn, totals.childrenIn)}
         </article>
 
-        {/* OUT card */}
         <article className={cardClass}>
-          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#7928ca] to-[#ff0080]" />
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-semibold tracking-tight text-[#171717]">{t('analytics.cardOut')}</h2>
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#f3e8ff]">
-                  <ArrowUpRight size={15} color="#7928ca" strokeWidth={2.5} />
-                </span>
-              </div>
-              <p className="mt-1 text-sm text-[#8f8f8f]">{t('analytics.totalExits')}</p>
-            </div>
-            <TrendBadge value={growthOut} />
-          </div>
-          <p className="mt-4 text-5xl font-semibold leading-none tracking-[-1.8px] text-[#171717] tabular-nums">
-            {shown(totals.totalOut)}
-          </p>
-          <div className="mt-auto grid grid-cols-3 border-t border-[#ebebeb] pt-5">
-            <div className="flex justify-center"><Metric icon={Mars} label={t('analytics.male')} value={totals.maleOut} loading={loading} color={MALE_COLOR} /></div>
-            <div className="flex justify-center border-x border-[#f2f2f2]"><Metric icon={Venus} label={t('analytics.female')} value={totals.femaleOut} loading={loading} color={FEMALE_COLOR} /></div>
-            <div className="flex justify-center"><Metric icon={Baby} label={t('analytics.children')} value={totals.childrenOut} loading={loading} color={CHILD_COLOR} /></div>
-          </div>
+          <CardHeader label={t('analytics.cardOut')} icon={ArrowUpRight} />
+          <p className={figure}>{shown(totals.totalOut)}</p>
+          <Trend value={growthOut} />
+          {breakdown(totals.maleOut, totals.femaleOut, totals.childrenOut)}
         </article>
 
-        {/* GROUP card */}
         <article className={cardClass}>
-          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#ff4d4d] to-[#f9cb28]" />
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-semibold tracking-tight text-[#171717]">{t('analytics.cardGroup')}</h2>
-              <p className="mt-1 text-sm text-[#8f8f8f]">{t('analytics.groupCountedSeparately')}</p>
-            </div>
-            <Users size={20} color="#f5a623" aria-hidden="true" />
-          </div>
-          <div className="mt-4 flex flex-col items-center justify-center text-center">
-            <p className="text-5xl font-semibold leading-none tracking-[-1.8px] text-[#171717] tabular-nums">{shown(totals.groupIn)}</p>
-            <p className="mt-2 text-sm text-[#8f8f8f]">{t('analytics.groupIn')}</p>
-          </div>
-          <p className="mt-auto border-t border-[#ebebeb] pt-5 text-sm leading-relaxed text-[#8f8f8f]">
+          <CardHeader label={t('analytics.cardGroup')} icon={Users} />
+          <p className={figure}>{shown(totals.groupIn)}</p>
+          <p className="mt-2 text-sm text-[#6B8A87]">{t('analytics.groupIn')}</p>
+          <p className="mt-auto border-t border-[#D6EEEC] pt-4 text-sm leading-relaxed text-[#6B8A87]">
             {t('analytics.groupCountNote')}
           </p>
         </article>
 
-        {/* NOW card */}
-        <article className={`${cardClass} border-[#d3e5ff]`}>
-          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#0070f3] to-[#00dfd8]" />
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-semibold tracking-tight text-[#171717]">{t('analytics.cardNow')}</h2>
-              <p className="mt-1 text-sm text-[#8f8f8f]">{t('analytics.currentOccupancy')}</p>
-            </div>
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#e8f0ff]">
-              <Users size={16} color={ENTRY_COLOR} aria-hidden="true" />
-            </div>
-          </div>
+        <article className={`${cardClass} ${liveCard}`}>
+          <CardHeader label={t('analytics.cardNow')} icon={Users} live={isLive} />
           {occupancyError && (
-            <div role="alert" className="mt-3 flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-              <AlertCircle size={13} /> {occupancyError}
+            <div role="alert" className="mt-3 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+              <AlertCircle size={14} strokeWidth={1.5} aria-hidden="true" /> {occupancyError}
             </div>
           )}
-          <div className="mt-4 flex flex-col items-center justify-center text-center">
-            <p className="text-5xl font-semibold leading-none tracking-[-1.8px] text-[#171717] tabular-nums">
-              {occupancyValue}
-            </p>
-          </div>
-          <div className="mt-auto border-t border-[#ebebeb] pt-5">
-            <p className="text-sm text-[#8f8f8f]">{t('analytics.sensorReportedOccupancy')}</p>
-          </div>
+          <p className={figure}>{occupancyValue}</p>
+          <p className="mt-2 text-sm text-[#6B8A87]">{t('analytics.currentOccupancy')}</p>
+          <p className="mt-auto border-t border-[#D6EEEC] pt-4 text-sm text-[#6B8A87]">
+            {t('analytics.sensorReportedOccupancy')}
+          </p>
         </article>
       </div>
     </section>

@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="{{ lang }}" dir="{{ 'rtl' if lang == 'ar' else 'ltr' }}">
+<head>
+<meta charset="utf-8">
+<title>{{ r.report_name }}</title>
+<style>
+  {{ font_css }}
+  @page { size: A4; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #fff; }
+  body { font-family: Geist, 'IBM Plex Sans Arabic', sans-serif; color: #1E293B; font-size: 12px; line-height: 1.4;
+         -webkit-print-color-adjust: exact; print-color-adjust: exact; font-variant-numeric: tabular-nums; }
+  {% if lang == 'ar' %}body { font-family: 'IBM Plex Sans Arabic', Geist, sans-serif; }{% endif %}
+  .doc { padding: 0 16mm; }
+  .page { break-before: page; }
+  .muted { color: #64748B; }
+
+  .band { display: flex; justify-content: space-between; align-items: center; background: #0B1F3A; color: #fff; padding: 9px 16px; border-radius: 4px; }
+  .band .client { font-size: 14px; font-weight: 700; }
+  .band .client small { font-size: 11px; font-weight: 400; opacity: .7; }
+  .band .period { font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
+  .badge { font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; background: #fff; color: #1F5FBF; padding: 2px 7px; border-radius: 3px; }
+  {% if lang == 'ar' %}.badge { letter-spacing: 0; }{% endif %}
+  h1 { font-size: 30px; font-weight: 700; color: #0B1F3A; margin: 18px 0 2px; line-height: 1.15; }
+  .sub { font-size: 14px; font-weight: 500; color: #1F5FBF; }
+  .meta { display: flex; justify-content: space-between; gap: 12px; font-size: 11.5px; color: #64748B; margin: 6px 0 16px; }
+  .meta b { color: #1E293B; font-weight: 600; }
+  h2 { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; color: #0B1F3A; margin: 6px 0 14px; }
+
+  /* Hero */
+  .hero { display: flex; align-items: center; gap: 26px; padding: 18px 22px; background: #F4F7FB; border-radius: 14px; margin-bottom: 16px; }
+  .hero-main { flex: 1; }
+  .hero-num { font-size: 68px; font-weight: 700; color: #0B1F3A; line-height: 1; letter-spacing: -.02em; }
+  .hero-label { font-size: 18px; font-weight: 600; color: #1F5FBF; margin-bottom: 2px; }
+  .hero-period { font-size: 11px; color: #64748B; margin-top: 6px; }
+  .note { display: flex; align-items: flex-start; gap: 5px; font-size: 10px; color: #64748B; margin-top: 8px; }
+  .cmp { text-align: center; min-width: 140px; padding: 10px 12px; border-radius: 10px; background: #fff; }
+  .cmp .big { font-size: 26px; font-weight: 700; }
+  .cmp .small { font-size: 10px; color: #64748B; }
+  .up { color: #0F8B8D; } .down { color: #64748B; } .na { color: #94A3B8; }
+
+  /* KPI tiles */
+  .tiles { display: grid; gap: 12px; margin-bottom: 18px; }
+  .tile { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 16px 12px 14px; border: 1.5px solid #E3E8EF; border-radius: 14px; break-inside: avoid; }
+  .tile .lab { font-size: 11.5px; color: #64748B; font-weight: 500; }
+  .tile .val { font-size: 22px; font-weight: 700; color: #0B1F3A; line-height: 1.15; margin: 2px 0; white-space: nowrap; }
+  .tile .val.lg { font-size: 36px; }
+  .compact .tile { flex-direction: row; text-align: start; gap: 14px; padding: 12px 16px; }
+  .tile .ppl { font-size: 12px; color: #1F5FBF; font-weight: 600; }
+  .tile .rec { display: inline-block; margin-top: 4px; font-size: 14px; font-weight: 700; background: #EEF3FA; border-radius: 20px; padding: 3px 12px; }
+  .bolt { width: 64px; height: 64px; border-radius: 50%; background: #E6F3F3; display: flex; align-items: center; justify-content: center; flex: none; }
+
+  /* Cards, line comparison */
+  .card { border: 1.5px solid #E3E8EF; border-radius: 14px; padding: 14px 18px; margin-bottom: 16px; break-inside: avoid; }
+  .card-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #0B1F3A; margin-bottom: 10px; }
+  .lrow { display: grid; grid-template-columns: 170px 1fr 70px; align-items: center; gap: 12px; margin: 9px 0; font-size: 13px; }
+  .lname { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; display: inline-block; }
+  .track { height: 18px; background: #F1F4F8; border-radius: 9px; overflow: hidden; }
+  .track i { display: block; height: 100%; border-radius: 9px; }
+  .lval { text-align: end; font-size: 17px; font-weight: 700; color: #0B1F3A; }
+  .total { border-top: 1.5px dashed #CBD5E1; margin-top: 10px; padding-top: 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .total b { font-size: 15px; color: #0B1F3A; }
+  .total .n { font-size: 22px; font-weight: 700; color: #0B1F3A; }
+  .foot { font-size: 9.5px; color: #94A3B8; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+
+  /* When */
+  .chart-card { border: 1.5px solid #E3E8EF; border-radius: 14px; padding: 12px 16px 10px; margin-bottom: 16px; break-inside: avoid; }
+  .chart-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+  .chart-head .t { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: #0B1F3A; }
+  .pill { font-size: 11px; font-weight: 600; color: #0B1F3A; background: #EEF3FA; border-radius: 20px; padding: 3px 10px; }
+  .pill.accent { color: #0F6E70; background: #E6F3F3; }
+  .range { font-size: 11px; color: #64748B; margin: -2px 0 6px; }
+  .months { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; }
+  .legend { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 14px; font-size: 10px; color: #64748B; margin-top: 8px; }
+  .legend .ramp { display: inline-flex; gap: 2px; }
+  .legend .ramp i { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
+  .legend .key { display: inline-flex; align-items: center; gap: 5px; }
+  .legend .key i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .legend .hatch { background: repeating-linear-gradient(45deg, #CBD5E1 0 2px, #F8FAFC 2px 5px); border: 1px solid #E2E8F0; }
+  .legend .upcoming { border: 1.2px solid #CBD5E1; background: #fff; }
+  .legend .ring { border: 2px solid #0F8B8D; }
+  .wrow { display: grid; grid-template-columns: 130px 1fr 90px; align-items: center; gap: 12px; margin: 7px 0; font-size: 12px; }
+  .wrow .wk { line-height: 1.25; } .wrow .wk b { font-weight: 600; color: #0B1F3A; }
+  .wrow.head { margin: 2px 0 0; font-size: 10px; font-weight: 600; color: #64748B; }
+
+  /* Who */
+  .stack { display: flex; height: 34px; border-radius: 10px; overflow: hidden; margin: 6px 0 10px; }
+  .stack i { display: flex; align-items: center; justify-content: center; color: #fff; font-style: normal; font-weight: 700; font-size: 15px; }
+  .stack-legend { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+  .stack-legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .picto { margin: 10px 0 14px; }
+  .share-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; text-align: center; font-size: 13px; font-weight: 500; }
+  .share-row .sw { margin-inline-end: 6px; vertical-align: -1px; }
+  .share-row .pct { font-size: 34px; font-weight: 700; line-height: 1.1; margin-top: 4px; }
+  .share-row .cnt { font-size: 13px; color: #64748B; }
+  .caption { margin-top: 10px; }
+  .caption { text-align: center; font-size: 10px; color: #64748B; }
+  .iorow { display: grid; grid-template-columns: 30px 110px 1fr 80px; align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; }
+  .iorow .track { height: 22px; border-radius: 11px; }
+  .group { display: flex; align-items: center; gap: 16px; }
+  .group .n { font-size: 34px; font-weight: 700; color: #0B1F3A; }
+
+  /* Line pages */
+  .line-flow { margin-top: 22px; break-inside: avoid; }
+  .line-head { display: flex; align-items: center; gap: 14px; margin: 4px 0 14px; }
+  .line-head .chip { width: 18px; height: 48px; border-radius: 6px; flex: none; }
+  .line-head .k { font-size: 11px; font-weight: 600; color: #64748B; }
+  .line-head .n { font-size: 26px; font-weight: 700; color: #0B1F3A; line-height: 1.1; }
+  .line-head .m { font-size: 10.5px; color: #94A3B8; }
+
+  /* Empty */
+  .empty { text-align: center; padding: 60px 0 40px; }
+  .empty .t { font-size: 24px; font-weight: 700; color: #0B1F3A; margin-top: 14px; }
+  .empty .s { font-size: 13px; color: #64748B; margin-top: 4px; }
+</style>
+</head>
+<body>
+{% set multi = r.combined is not none %}
+{% set base = r.combined if multi else (r.lines[0] if r.lines else none) %}
+{% set bm = base.metrics if base else {} %}
+{% set has_data = base and bm.readings > 0 %}
+{% set is_month = ' – ' not in period %}
+{% set months = heat_months(r) %}
+{% set has_when = has_data and ('hourly' in bm or 'daily' in bm or 'weekly' in bm) %}
+{% set has_who = has_data and ('male' in bm or 'female_unclassified' in bm or 'exits' in bm or 'group_arrivals' in bm) %}
+
+{# ---------- reusable pieces ---------- #}
+{% macro footnote(m) %}
+  <div class="foot">
+    <span>{{ icon('clock', '#94A3B8', 11) }} {{ v.kuwait }}</span>
+    <span>{{ v.data_through }}: {{ fmt_datetime(r.data_through, lang) }}</span>
+    <span>{{ v.recorded }}: {{ fmt_num(m.readings) }} {{ v.readings }}{% if 'daily' in m %}{% set cov = coverage(r, m) %} · {{ cov[0] }} {{ v.of }} {{ cov[1] }} {{ v.days_with_data }}{% endif %}</span>
+  </div>
+{% endmacro %}
+
+{% macro tiles(m, color, compact=false) %}
+  {% set items = [] %}
+  {% if compact and 'entries' in m %}{% set _ = items.append('in') %}{% endif %}
+  {% if 'peak_hour' in m and m.peak_hour %}{% set _ = items.append('peak') %}{% endif %}
+  {% if 'busiest_day' in m and m.busiest_day %}{% set _ = items.append('day') %}{% endif %}
+  {% if not compact and 'avg_entries_per_active_hour' in m and m.avg_entries_per_active_hour is not none %}{% set _ = items.append('avg') %}{% endif %}
+  {% if items %}
+  <div class="tiles {{ 'compact' if compact }}" style="grid-template-columns: repeat({{ items|length }}, 1fr)">
+    {% for it in items %}
+    <div class="tile">
+      {% if it == 'peak' %}
+        {{ clock(m.peak_hour.hour, lang, 64 if compact else 104, color) }}
+        <div><div class="lab">{{ v.busiest_hour }}</div><div class="val">{{ hour_range(m.peak_hour.hour, lang) }}</div><div class="rec" style="color: {{ color }}">{{ v.visitors_recorded.format(n=fmt_num(m.peak_hour.entries)) }}</div></div>
+      {% elif it == 'day' %}
+        {{ calendar_page(m.busiest_day.date, lang, 58 if compact else 96, color) }}
+        <div><div class="lab">{{ v.busiest_day }}</div><div class="val">{{ day_month(m.busiest_day.date, lang) }}</div><div class="ppl">{{ fmt_num(m.busiest_day.entries) }} {{ v.people }}</div></div>
+      {% elif it == 'avg' %}
+        <span class="bolt" style="{{ '' if compact else 'width:96px;height:96px' }}">{{ icon('bolt', TEAL, 30 if compact else 44) }}</span>
+        <div><div class="lab">{{ v.avg }}</div><div class="val lg">{{ fmt_num(m.avg_entries_per_active_hour) }}</div><div class="ppl">{{ v.avg_unit }}</div></div>
+      {% elif it == 'in' %}
+        <span class="bolt" style="background:#EEF3FA">{{ icon('in', color, 28) }}</span>
+        <div><div class="lab">{{ v.walked_in }}</div><div class="val lg">{{ fmt_num(m.entries) }}</div><div class="ppl">{{ v.people }}</div></div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endmacro %}
+
+{% macro hourly_card(m, color, height=190) %}
+  {% set chart = hour_bars(m, lang, color, height) %}
+  {% if chart %}
+  <div class="chart-card">
+    <div class="chart-head"><span class="t">{{ icon('clock', color, 18) }} {{ v.by_hour }}</span>
+      {% if m.peak_hour %}<span class="pill">{{ v.busiest_hour }}: {{ hour_range(m.peak_hour.hour, lang) }}</span>{% endif %}</div>
+    {{ chart }}
+  </div>
+  {% endif %}
+{% endmacro %}
+
+{% macro daily_card(m, color, cell=34) %}
+  {% set bd = busiest_date(m) %}
+  <div class="chart-card">
+    <div class="chart-head"><span class="t">{{ icon('calendar', color, 18) }} {{ v.by_day }}</span>
+      {% if bd %}<span class="pill accent">{{ v.busiest_day }}: {{ day_month(bd, lang) }}</span>{% endif %}</div>
+    <div class="range">{{ rng }}</div>
+    {% if months %}
+      <div class="months">{% for y, mo in months %}{{ month_grid(y, mo, r, m, lang, color, cell if months|length == 1 else (cell * 0.72)|round|int) }}{% endfor %}</div>
+      {{ heat_legend(color, lang) }}
+    {% else %}
+      {{ day_bars(r, m, lang, color) }}
+    {% endif %}
+  </div>
+{% endmacro %}
+
+{% macro gender_card(m, title='', show_picto=true) %}
+  {% set male = m.male if 'male' in m else 0 %}{% set fem = m.female_unclassified if 'female_unclassified' in m else 0 %}
+  {% set tot = male + fem %}
+  {% if tot %}
+  <div class="card">
+    {% if title %}<div class="card-title">{{ icon('users', '#0B1F3A', 18) }} {{ title }}</div>{% endif %}
+    {% set picto = show_picto and 'male' in m and 'female_unclassified' in m %}
+    {% if picto %}
+      <div class="picto">{{ pictogram(male, fem, lang) }}</div>
+      <div class="share-row">
+        <div><span class="sw" style="background: {{ MALE }}"></span>{{ v.male }}<div class="pct" style="color: {{ MALE }}">{{ fmt_pct(m.male_pct) }}</div><div class="cnt">{{ fmt_num(m.male) }} {{ v.people }}</div></div>
+        <div><span class="sw" style="background: {{ FEMALE }}"></span>{{ v.female }}*<div class="pct" style="color: {{ FEMALE }}">{{ fmt_pct(m.female_unclassified_pct) }}</div><div class="cnt">{{ fmt_num(m.female_unclassified) }} {{ v.people }}</div></div>
+      </div>
+      <div class="caption">{{ v.each_figure }}</div>
+    {% else %}
+    <div class="stack">
+      {% if 'male' in m %}<i style="width: {{ (100 * male / tot)|round(2) }}%; background: {{ MALE }}">{{ fmt_pct(m.male_pct) if m.male_pct >= 12 }}</i>{% endif %}
+      {% if 'female_unclassified' in m %}<i style="width: {{ (100 * fem / tot)|round(2) }}%; background: {{ FEMALE }}">{{ fmt_pct(m.female_unclassified_pct) if m.female_unclassified_pct >= 12 }}</i>{% endif %}
+    </div>
+    <div class="stack-legend">
+      {% if 'male' in m %}<span><span class="sw" style="background: {{ MALE }}"></span>{{ v.male }} <b>{{ fmt_num(m.male) }}</b></span>{% endif %}
+      {% if 'female_unclassified' in m %}<span><span class="sw" style="background: {{ FEMALE }}"></span>{{ v.female }}* <b>{{ fmt_num(m.female_unclassified) }}</b></span>{% endif %}
+    </div>
+    {% endif %}
+    {% if 'female_unclassified' in m %}<div class="note">{{ icon('info', '#94A3B8', 12) }} * {{ v.female_note }}</div>{% endif %}
+  </div>
+  {% endif %}
+{% endmacro %}
+
+<div class="doc">
+  {# ================= Page 1: highlights ================= #}
+  {# shortcut: text-only client mark; organizations have no logo field yet, add <img> here once they do. #}
+  <div class="band">
+    <span class="client">{{ r.client_name or v.brand }} <small>· {{ r.report_name }}</small></span>
+    <span class="period">{{ period }}{% if r.period_status %}<span class="badge">{{ v[r.period_status] }}</span>{% endif %}</span>
+  </div>
+  <h1>{{ v.highlights_month if is_month else v.highlights }}</h1>
+  <div class="sub">{{ rng }}</div>
+  <div class="meta"><span><b>{{ store_text(r) }}</b></span><span>{{ v.downloaded_by }}: <b>{{ r.downloaded_by or '–' }}</b></span></div>
+
+  {% if not r.lines or not has_data %}
+    <div class="empty">
+      <div style="opacity:.35">{{ people_illustration(150) }}</div>
+      <div class="t">{{ v.no_visitors if r.lines else v.no_lines }}</div>
+      <div class="s">{{ v.no_visitors_sub }}</div>
+    </div>
+    {% if r.lines %}{{ footnote(bm) }}{% endif %}
+  {% else %}
+    {% if 'entries' in bm %}
+    <div class="hero">
+      {{ people_illustration(124) }}
+      <div class="hero-main">
+        <div class="hero-label">{{ v.crossings_in if multi else v.people_in }}</div>
+        <div class="hero-num">{{ fmt_num(bm.entries) }}</div>
+        <div class="hero-period">{{ v.period_label }}: {{ rng }}</div>
+        {% if multi %}<div class="note" style="margin-top:4px">{{ icon('info', '#94A3B8', 12) }} {{ v.crossings_note }}</div>{% endif %}
+      </div>
+      {% if 'previous' in bm %}
+        <div class="cmp">
+          {% if comparable(bm) %}
+            {% set g = bm.previous.entries_growth_pct %}
+            <div class="big {{ 'up' if g >= 0 else 'down' }}">{{ icon('up' if g >= 0 else 'down', '#0F8B8D' if g >= 0 else '#64748B', 22) }} {{ fmt_growth(g) }}</div>
+            <div class="small">{{ v.vs_prev }}</div>
+          {% else %}
+            <div class="big na" style="font-size:16px">{{ v.cmp_na }}</div>
+            <div class="small">{{ v.cmp_na_partial if r.period_status else v.cmp_na_prev }}</div>
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {{ tiles(bm, BLUE) }}
+
+    {% if multi and 'entries' in bm %}
+    {% set top = r.lines | map(attribute='metrics') | map(attribute='entries') | max %}
+    <div class="card">
+      <div class="card-title">{{ icon('users', '#0B1F3A', 18) }} {{ v.lines }}</div>
+      {% for l in r.lines %}
+      <div class="lrow">
+        <span class="lname"><span class="sw" style="background: {{ line_color(loop.index0) }}"></span>{{ l.line_name }}{% if l.metrics.entries == top and top > 0 %}{{ icon('trophy', '#C9A227', 22) }}{% endif %}</span>
+        <div class="track"><i style="width: {{ (100 * l.metrics.entries / top)|round(2) if top else 0 }}%; background: {{ line_color(loop.index0) }}"></i></div>
+        <span class="lval">{{ fmt_num(l.metrics.entries) }}</span>
+      </div>
+      {% endfor %}
+      <div class="total"><b>{{ v.total }}</b><span class="n">{{ fmt_num(bm.entries) }}</span></div>
+    </div>
+    {% endif %}
+    {{ footnote(bm) }}
+  {% endif %}
+
+  {# ================= Page 2: when ================= #}
+  {% if has_when %}
+  <div class="page">
+    <h2>{{ icon('clock', '#0B1F3A', 24) }} {{ v.when }}</h2>
+    {% if 'hourly' in bm %}{{ hourly_card(bm, BLUE) }}{% endif %}
+    {% if 'daily' in bm %}{{ daily_card(bm, BLUE) }}{% endif %}
+    {% if 'weekly' in bm %}
+      {% set weeks = visible_weeks(r, bm) %}{% set wmax = weeks | map(attribute='entries') | max %}
+      <div class="chart-card">
+        <div class="chart-head"><span class="t">{{ icon('calendar', BLUE, 18) }} {{ v.by_week }}</span></div>
+        <div class="wrow head"><span></span><span></span><span style="text-align:end">{{ v.total if multi else v.total_visitors }}</span></div>
+        {% for w in weeks %}
+        <div class="wrow"><span class="wk"><b>{{ v.week_n.format(i=loop.index) }}</b><br><span class="muted">{{ day_month(w.week_start, lang) }} – {{ day_month(w.week_end, lang) }}</span></span>
+          <div class="track"><i style="width: {{ (100 * w.entries / wmax)|round(2) if wmax else 0 }}%; background: {{ BLUE }}; opacity: {{ 1 if w.entries == wmax else 0.55 }}"></i></div>
+          <span class="lval" style="font-size:14px">{{ fmt_num(w.entries) }}</span></div>
+        {% endfor %}
+      </div>
+    {% endif %}
+    {% if multi %}<div class="foot"><span>{{ icon('info', '#94A3B8', 11) }} {{ v.total }} · {{ v.crossings_note }}</span><span>{{ v.kuwait }}</span></div>{% endif %}
+  </div>
+  {% endif %}
+
+  {# ================= Page 3: who ================= #}
+  {% if has_who %}
+  <div class="{{ 'page' if has_when }}" style="{{ '' if has_when else 'margin-top:12px' }}">
+    <h2>{{ icon('users', '#0B1F3A', 24) }} {{ v.who }}</h2>
+    {{ gender_card(bm) }}
+    {% if 'exits' in bm %}
+    {% set mx = [bm.entries if 'entries' in bm else 0, bm.exits] | max %}
+    <div class="card">
+      {% if 'entries' in bm %}<div class="iorow">{{ icon('in', NAVY, 26) }}<span>{{ v.walked_in }}</span>
+        <div class="track"><i style="width: {{ (100 * bm.entries / mx)|round(2) if mx else 0 }}%; background: {{ NAVY }}"></i></div><span class="lval">{{ fmt_num(bm.entries) }}</span></div>{% endif %}
+      <div class="iorow">{{ icon('out', '#64748B', 26) }}<span>{{ v.walked_out }}</span>
+        <div class="track"><i style="width: {{ (100 * bm.exits / mx)|round(2) if mx else 0 }}%; background: #94A3B8"></i></div><span class="lval">{{ fmt_num(bm.exits) }}</span></div>
+    </div>
+    {% endif %}
+    {% if 'group_arrivals' in bm %}
+    <div class="card group">
+      <span class="bolt" style="background:#EEF3FA">{{ icon('users', BLUE, 30) }}</span>
+      <span class="n">{{ fmt_num(bm.group_arrivals) }}</span>
+      <span><b>{{ v.groups }}</b><br><span class="muted">{{ v.groups_note }}</span></span>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {# ================= One page per counting line ================= #}
+  {% if multi and has_data %}
+  {% set line_charts = 'hourly' in bm or 'daily' in bm or 'male' in bm or 'female_unclassified' in bm %}
+  {% for l in r.lines %}{% set m = l.metrics %}{% set c = line_color(loop.index0) %}
+  <div class="{{ 'page' if line_charts else 'line-flow' }}">
+    <div class="line-head">
+      <span class="chip" style="background: {{ c }}"></span>
+      <div><div class="k">{{ v.line_n.format(i=loop.index, n=r.lines|length) }}</div>
+        <div class="n">{{ l.line_name }}</div>
+        <div class="m">{{ l.sensor_name }} · {{ l.store_name }}</div></div>
+    </div>
+    {% if m.readings %}
+      {{ tiles(m, c, compact=true) }}
+      {% if 'hourly' in m %}{{ hourly_card(m, c, 160) }}{% endif %}
+      {% if 'daily' in m %}{{ daily_card(m, c, 26) }}{% endif %}
+      {{ gender_card(m, v.who, show_picto=false) }}
+    {% else %}
+      <div class="empty" style="padding:30px 0"><div class="t" style="font-size:18px">{{ v.no_visitors }}</div></div>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% endif %}
+</div>
+</body>
+</html>

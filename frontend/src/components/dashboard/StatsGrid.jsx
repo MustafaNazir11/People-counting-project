@@ -11,24 +11,28 @@ export default function StatsGrid() {
       value:  '1,284',
       change: '+12.8%',
       icon:   Users,
+      accent: '#2BA8A2',
     },
     {
       label:  t('overview.statActiveSensors'),
       value:  '8 / 10',
       change: `2 ${t('overview.statSensorsOffline')}`,
       icon:   Camera,
+      accent: '#EF6C4A',
     },
     {
       label:  t('overview.statStoreActivity'),
       value:  t('overview.statStoreActivityValue'),
       change: t('overview.statStoreActivityChange'),
       icon:   Activity,
+      accent: '#5DADE2',
     },
     {
       label:  t('overview.statWeeklyVisitors'),
       value:  '8,492',
       change: '+8.2%',
       icon:   TrendingUp,
+      accent: '#E6B800',
     },
   ]
 

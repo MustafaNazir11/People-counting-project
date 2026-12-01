@@ -1,5 +1,19 @@
-
 @import "tailwindcss";
+
+/* Tokens from DESIGN.md */
+@theme {
+  /* Flip7 palette (flip7-card-game-DESIGN.md) */
+  --color-teal: #2BA8A2;
+  --color-teal-dark: #1E8C86;
+  --color-teal-bg: #E8F6F5;
+  --color-gold: #FFD23F;
+  --color-gold-dark: #E6B800;
+  --color-coral: #EF6C4A;
+  --color-cream: #FFF8E7;
+  --color-sky: #5DADE2;
+  --font-sans: Geist, "IBM Plex Sans Arabic", Inter, Arial, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
 
 * {
   box-sizing: border-box;
@@ -9,7 +23,33 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  font-family: Inter, system-ui, sans-serif;
-  background: #f8fafc;
-  color: #0f172a;
+  font-family: var(--font-sans);
+  background: #EFF8F7;
+  color: #1F3B3A;
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  /* Flip7 card: white surface, ink hairline, small neutral shadow */
+  .card {
+    @apply min-w-0 rounded-2xl border border-[#1F3B3A]/8 bg-white p-5 shadow-[0_1px_2px_rgba(31,59,58,0.06)] sm:p-6;
+  }
+  /* section group label */
+  .eyebrow {
+    @apply text-sm font-medium text-[#3F5F5C];
+  }
+  /* solid gold CTA */
+  .btn-gold {
+    @apply inline-flex items-center gap-2 rounded-lg bg-[#FFD23F] px-4 text-sm font-medium text-[#1F3B3A] transition-[background-color,transform] duration-150 ease-out hover:bg-[#E6B800] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2BA8A2];
+  }
+}
+
+/* Muted mono figures on chart axes */
+.recharts-cartesian-axis-tick-value {
+  font-family: var(--font-mono);
+}
+
+/* Tracking pulls joined Arabic letters apart */
+:root[dir="rtl"] body * {
+  letter-spacing: 0 !important;
 }

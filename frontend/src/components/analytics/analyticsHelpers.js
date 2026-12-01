@@ -1,10 +1,18 @@
+import { arNum } from '../../utils/arNum'
+
 // ─── Design-system colors ────────────────────────────────────────────────────
-export const ENTRY_COLOR = '#0070f3'
-export const EXIT_COLOR = '#7928ca'
-export const MALE_COLOR = '#0070f3'
-export const FEMALE_COLOR = '#eb367f'
-export const CHILD_COLOR = '#f5a623'
-export const GENDER_PIE_COLORS = ['#0070f3', '#eb367f']
+export const ENTRY_COLOR = '#2BA8A2'
+export const EXIT_COLOR = '#EF6C4A'
+export const MALE_COLOR = '#2BA8A2'
+export const FEMALE_COLOR = '#EF6C4A'
+export const CHILD_COLOR = '#FFD23F'
+export const GENDER_PIE_COLORS = ['#2BA8A2', '#EF6C4A']
+// Neutral bars/slices; the largest one is drawn in ENTRY_COLOR instead
+export const NEUTRAL_FILL = '#BFE3E0'
+
+// Shared chart axis styling
+export const axisTick = { fill: '#6B8A87', fontSize: 11 }
+export const kFormat = (v) => v >= 1000 ? `${arNum((v / 1000).toFixed(1))}k` : arNum(v)
 
 // Age bucket order must match the backend INTEGER[] slot order:
 // [0] age_4_12, [1] age_13_18, [2] age_19_27, [3] age_28_35,
@@ -13,18 +21,15 @@ export const AGE_BUCKET_KEYS = [
   'age_4_12', 'age_13_18', 'age_19_27', 'age_28_35',
   'age_36_45', 'age_46_55', 'age_gt_55', 'age_unknown',
 ]
-export const AGE_PIE_COLORS = [
-  '#0070f3', '#7928ca', '#eb367f', '#f5a623',
-  '#50e3c2', '#ff4d4d', '#00dfd8', '#a1a1a1',
-]
 
 export const tooltipStyle = {
   borderRadius: 12,
-  border: '1px solid #ebebeb',
-  boxShadow: '0px 2px 2px rgba(0,0,0,0.04), 0px 8px 16px -4px rgba(0,0,0,0.08)',
+  border: '1px solid #D6EEEC',
+  background: '#FFF8E7',
+  boxShadow: '0 4px 12px rgba(31,59,58,0.08)',
   fontSize: 13,
-  color: '#171717',
-  fontFamily: 'Geist, Inter, Arial, sans-serif',
+  color: '#1F3B3A',
+  fontFamily: 'var(--font-sans)',
 }
 
 export const PRESETS = [

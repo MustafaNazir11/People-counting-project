@@ -10,6 +10,11 @@ export async function apiFetch(path, token, { signal } = {}) {
     signal,
   });
 
+  await ensureOk(response)
+  return response.json();
+}
+
+async function ensureOk(response) {
   if (response.status === 401) {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('auth:expired'))
@@ -19,15 +24,33 @@ export async function apiFetch(path, token, { signal } = {}) {
 
   if (!response.ok) {
     const data = await response.json().catch(() => ({}))
+    // FastAPI validation errors (422) return a list of {msg} objects.
+    const detail = Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join('; ') : data.detail
     throw new Error(
-      data.detail ||
+      detail ||
       (response.status === 403
         ? 'You are not authorized to access this resource.'
         : `Request failed (HTTP ${response.status}).`)
     )
   }
+}
 
-  return response.json();
+// POST JSON; with { download: true } returns { blob, filename } for file responses.
+export async function apiPost(path, token, body, { signal, download = false } = {}) {
+  const response = await fetch(`${API_URL}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: download ? '*/*' : 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
+    signal,
+  })
+  await ensureOk(response)
+  if (!download) return response.json()
+  const filename = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1]
+  return { blob: await response.blob(), filename }
 }
 
 export async function loginManager(email, password) {

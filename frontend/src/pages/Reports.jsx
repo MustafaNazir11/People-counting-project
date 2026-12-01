@@ -3,10 +3,7 @@ import {
   AlertCircle,
   ArrowDownToLine,
   BarChart2,
-  CalendarRange,
   ChevronDown,
-  Download,
-  FileSpreadsheet,
   FileText,
   Loader2,
   Mail,
@@ -17,16 +14,15 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
-  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
 import { useTranslation } from 'react-i18next'
-import { apiFetch } from '../api'
+import { apiFetch, apiPost } from '../api'
 import { arNum } from '../utils/arNum'
+import i18next from '../i18n'
 import useStores from '../hooks/useStores'
 import useSensors from '../hooks/useSensors'
 
@@ -44,54 +40,14 @@ export const FESTIVAL_EVENTS = [
 ]
 
 // ─── Metric definitions ─────────────────────────────────────────────────────
+// Ids and wording mirror the backend catalog (report_analytics.METRICS); labels live in reports.metrics.<id>.
 export const METRIC_GROUPS = [
-  {
-    group: 'People Count',
-    groupKey: 'metricPeopleCount',
-    metrics: [
-      { id: 'total_in',       label: 'Total People In',          labelKey: 'metricTotalIn',       field: 'individuals_in' },
-      { id: 'total_out',      label: 'Total People Out',         labelKey: 'metricTotalOut',      field: 'individuals_out' },
-      { id: 'total_footfall', label: 'Total Footfall (In + Out)', labelKey: 'metricTotalFootfall', field: null },
-    ],
-  },
-  {
-    group: 'Demographics',
-    groupKey: 'metricDemographics',
-    metrics: [
-      { id: 'male',       label: 'Male Count',       labelKey: 'metricMale',       field: 'male_in' },
-      { id: 'female',     label: 'Female Count',     labelKey: 'metricFemale',     field: 'female_in' },
-      { id: 'group',      label: 'Group Count',      labelKey: 'metricGroup',      field: 'group_in' },
-      { id: 'individual', label: 'Individual Count', labelKey: 'metricIndividual', field: null },
-    ],
-  },
-  {
-    group: 'Performance',
-    groupKey: 'metricPerformance',
-    metrics: [
-      { id: 'peak_hour',   label: 'Peak Hour',               labelKey: 'metricPeakHour',  field: null },
-      { id: 'avg_hourly',  label: 'Avg Hourly Footfall',     labelKey: 'metricAvgHourly', field: null },
-    ],
-  },
-  {
-    group: 'Comparison',
-    groupKey: 'metricComparison',
-    metrics: [
-      { id: 'in_vs_out',           label: 'In vs Out',              labelKey: 'metricInVsOut',           field: null },
-      { id: 'male_vs_female',      label: 'Male vs Female',         labelKey: 'metricMaleVsFemale',      field: null },
-      { id: 'individual_vs_group', label: 'Individual vs Group',    labelKey: 'metricIndividualVsGroup', field: null },
-    ],
-  },
+  { groupKey: 'metricGroupFootfall',  metrics: ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall', 'weekly_footfall'] },
+  { groupKey: 'metricDemographics',   metrics: ['male', 'female_unclassified', 'group_arrivals'] }, // age_distribution hidden until validated
+  { groupKey: 'metricGroupSecondary', metrics: ['exits', 'avg_entries_per_active_hour', 'in_vs_out', 'period_comparison'] },
 ]
-
-const ALL_METRICS = METRIC_GROUPS.flatMap((g) => g.metrics)
-const COMPARISON_IDS = new Set(['in_vs_out', 'male_vs_female', 'individual_vs_group'])
-
-// ─── Export options ────────────────────────────────────────────────────────
-const exportOptions = [
-  { value: 'pdf',  labelKey: 'PDF',  descKey: 'executiveSummary',   icon: FileText },
-  { value: 'xlsx', labelKey: 'XLSX', descKey: 'spreadsheetFormat',  icon: FileSpreadsheet },
-  { value: 'csv',  labelKey: 'CSV',  descKey: 'rawDataExport',      icon: TableProperties },
-]
+const ALL_METRIC_IDS = METRIC_GROUPS.flatMap((g) => g.metrics)
+const DEFAULT_METRICS = ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall', 'male', 'female_unclassified']
 
 // ─── Static fallback rows (kept intact) ────────────────────────────────────
 const STATIC_ROWS = [
@@ -137,7 +93,7 @@ function formatDateTime(value) {
 function formatDateShort(isoStr) {
   if (!isoStr) return ''
   const [y, m, d] = isoStr.split('-').map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
+  return new Date(y, m - 1, d).toLocaleDateString(i18next.language === 'ar' ? 'ar-EG' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 function getStatusTone(status) {
@@ -148,155 +104,24 @@ function getStatusTone(status) {
   return 'bg-[#e8f0ff] text-[#1d4ed8] border-[#bfd5ff]'
 }
 
-// Aggregate all paginated readings into metric totals
-function aggregateReadings(rows) {
-  const agg = {
-    individuals_in:  0, individuals_out: 0,
-    male_in:         0, male_out:        0,
-    female_in:       0, female_out:      0,
-    group_in:        0, group_out:       0,
-  }
-  for (const r of rows) {
-    agg.individuals_in  += r.individuals_in  ?? 0
-    agg.individuals_out += r.individuals_out ?? 0
-    agg.male_in         += r.male_in         ?? 0
-    agg.male_out        += r.male_out        ?? 0
-    agg.female_in       += r.female_in       ?? 0
-    agg.female_out      += r.female_out      ?? 0
-    agg.group_in        += r.group_in        ?? 0
-    agg.group_out       += r.group_out       ?? 0
-  }
-  return agg
+function quarterBounds(year, quarter) {
+  return [monthBounds(year, quarter * 3 - 2)[0], monthBounds(year, quarter * 3)[1]]
 }
 
-// Find the hour (0-23) with highest combined in+out traffic
-function peakHour(rows) {
-  const buckets = Array(24).fill(0)
-  for (const r of rows) {
-    const ts = r.recorded_at || r.received_at
-    if (!ts) continue
-    const h = new Date(ts).getHours()
-    buckets[h] += (r.individuals_in ?? 0) + (r.individuals_out ?? 0)
-  }
-  const max = Math.max(...buckets)
-  if (max === 0) return null
-  const h = buckets.indexOf(max)
-  return `${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00`
+function downloadBlob({ blob, filename }) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename || 'People_Counting_Visitor_Report'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
 }
 
-function avgHourly(rows) {
-  if (!rows.length) return 0
-  const hours = new Set(rows.map((r) => {
-    const ts = r.recorded_at || r.received_at
-    return ts ? new Date(ts).toISOString().slice(0, 13) : null
-  }).filter(Boolean))
-  const total = rows.reduce((s, r) => s + (r.individuals_in ?? 0) + (r.individuals_out ?? 0), 0)
-  return hours.size ? Math.round(total / hours.size) : total
-}
-
-// Fetch ALL pages for a given query
-async function fetchAllReadings(token, params, signal) {
-  const allRows = []
-  let offset = 0
-  let hasMore = true
-  while (hasMore) {
-    const qp = new URLSearchParams({ ...params, limit: '1000', offset: String(offset) })
-    const data = await apiFetch(`/sensors/vs125/readings?${qp}`, token, { signal })
-    if (Array.isArray(data)) {
-      allRows.push(...data)
-      hasMore = false
-    } else if (data && Array.isArray(data.readings)) {
-      allRows.push(...data.readings)
-      hasMore = data.has_more === true
-      if (hasMore && data.readings.length === 0) break
-      offset += data.readings.length
-    } else {
-      break
-    }
-  }
-  return allRows
-}
-
-// Build CSV from report results
-function buildReportCsv(meta, rows, agg, metricId) {
-  const lines = []
-  // Metadata header
-  lines.push(['Report Metadata', ''])
-  if (meta.store)     lines.push(['Store', meta.store])
-  if (meta.sensor)    lines.push(['Sensor', meta.sensor])
-  if (meta.line)      lines.push(['Counting Line', meta.line])
-  lines.push(['Report Type', meta.reportType])
-  lines.push(['Metric', meta.metricLabel])
-  lines.push(['Date Range', `${meta.startDate} to ${meta.endDate}`])
-  if (meta.eventName) lines.push(['Event', meta.eventName])
-  lines.push(['Generated', new Date().toLocaleString()])
-  lines.push([])
-
-  if (COMPARISON_IDS.has(metricId)) {
-    const pairs = getComparisonPairs(metricId, agg)
-    lines.push(['Metric', 'Count'])
-    for (const [label, value] of pairs) lines.push([label, value])
-  } else {
-    lines.push(['Metric', 'Value'])
-    lines.push([meta.metricLabel, computeScalar(metricId, agg, rows)])
-  }
-
-  lines.push([])
-  lines.push(['Timestamp', 'Store', 'Sensor', 'Entries', 'Exits', 'Male In', 'Male Out', 'Female In', 'Female Out', 'Group In', 'Group Out'])
-  for (const r of rows) {
-    lines.push([
-      r.recorded_at || r.received_at || '',
-      r.store_name || '',
-      r.line_name  || '',
-      r.individuals_in  ?? 0,
-      r.individuals_out ?? 0,
-      r.male_in    ?? 0, r.male_out   ?? 0,
-      r.female_in  ?? 0, r.female_out ?? 0,
-      r.group_in   ?? 0, r.group_out  ?? 0,
-    ])
-  }
-
-  return lines
-    .map((line) => line.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))
-    .join('\n')
-}
-
-function buildStaticCsv(rows) {
-  const headers = ['Timestamp', 'Store', 'Sensor', 'Entries', 'Exits', 'Male', 'Female', 'Status']
-  const csvRows = rows.map((r) => [r.timestamp, r.store, r.sensor, r.entries, r.exits, r.male, r.female, r.status])
-  return [headers, ...csvRows]
-    .map((line) => line.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
-    .join('\n')
-}
-
-function getComparisonPairs(metricId, agg) {
-  if (metricId === 'in_vs_out')
-    return [['People In', agg.individuals_in], ['People Out', agg.individuals_out]]
-  if (metricId === 'male_vs_female')
-    return [['Male', agg.male_in], ['Female', agg.female_in]]
-  if (metricId === 'individual_vs_group') {
-    const ind = agg.individuals_in - agg.group_in
-    return [['Individual', Math.max(0, ind)], ['Group', agg.group_in]]
-  }
-  return []
-}
-
-function computeScalar(metricId, agg, rows) {
-  switch (metricId) {
-    case 'total_in':       return agg.individuals_in
-    case 'total_out':      return agg.individuals_out
-    case 'total_footfall': return agg.individuals_in + agg.individuals_out
-    case 'male':           return agg.male_in
-    case 'female':         return agg.female_in
-    case 'group':          return agg.group_in
-    case 'individual':     return Math.max(0, agg.individuals_in - agg.group_in)
-    case 'peak_hour':      return peakHour(rows) ?? 'N/A'
-    case 'avg_hourly':     return avgHourly(rows)
-    default:               return 0
-  }
-}
-
-const CHART_COLORS = ['#0070f3', '#7928ca', '#eb367f', '#f5a623']
+// Same palette as the PDF template.
+const COLORS = { entries: '#0e9f6e', exits: '#ea8a0c', blue: '#2563eb', female: '#db2777', purple: '#7c3aed', teal: '#0d9488' }
+const AGE_BUCKETS = ['4–12', '13–18', '19–27', '28–35', '36–45', '46–55', '55+', 'Unknown']
 
 const tooltipStyle = {
   borderRadius: 12,
@@ -363,7 +188,7 @@ function SelectWrapper({ value, onChange, disabled, children }) {
 
 function PeriodInputs({ periodType, periodState, onChange }) {
   const { t } = useTranslation()
-  const { day, weekDate, month, monthYear, year, customStart, customEnd } = periodState
+  const { day, weekDate, month, monthYear, quarter, quarterYear, year, customStart, customEnd } = periodState
 
   if (periodType === 'day') return (
     <FieldRow label={t('reports.date')}>
@@ -388,6 +213,21 @@ function PeriodInputs({ periodType, periodState, onChange }) {
       </FieldRow>
       <FieldRow label={t('reports.year')}>
         <SelectWrapper value={monthYear} onChange={(v) => onChange({ monthYear: Number(v) })}>
+          {[2024, 2025, 2026, 2027].map((y) => <option key={y} value={y}>{y}</option>)}
+        </SelectWrapper>
+      </FieldRow>
+    </div>
+  )
+
+  if (periodType === 'quarter') return (
+    <div className="flex flex-wrap gap-3">
+      <FieldRow label={t('reports.quarter')}>
+        <SelectWrapper value={quarter} onChange={(v) => onChange({ quarter: Number(v) })}>
+          {[1, 2, 3, 4].map((q) => <option key={q} value={q}>Q{q}</option>)}
+        </SelectWrapper>
+      </FieldRow>
+      <FieldRow label={t('reports.year')}>
+        <SelectWrapper value={quarterYear} onChange={(v) => onChange({ quarterYear: Number(v) })}>
           {[2024, 2025, 2026, 2027].map((y) => <option key={y} value={y}>{y}</option>)}
         </SelectWrapper>
       </FieldRow>
@@ -420,58 +260,33 @@ function PeriodInputs({ periodType, periodState, onChange }) {
 
 function MetricSelector({ selected, onToggle }) {
   const { t } = useTranslation()
-  // First two groups (People Count + Demographics) sit side-by-side in a 2×2 grid.
-  // Performance + Comparison flow below as usual.
-  const topGroups  = METRIC_GROUPS.slice(0, 2)
-  const restGroups = METRIC_GROUPS.slice(2)
-
-  function GroupPills({ group }) {
-    return (
-      <div>
-        <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#a1a1a1]">{t(`reports.${group.groupKey}`)}</p>
-        <div className="flex flex-wrap gap-2">
-          {group.metrics.map((m) => {
-            const active = selected.has(m.id)
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => onToggle(m.id)}
-                aria-pressed={active}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
-                  active
-                    ? 'border-[#171717] bg-[#171717] text-white'
-                    : 'border-[#ebebeb] bg-white text-[#4d4d4d] hover:border-[#d8d8d8]'
-                }`}
-              >
-                {t(`reports.${m.labelKey}`)}
-              </button>
-            )
-          })}
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div className="space-y-4">
-      {/* People Count + Demographics — 2 columns */}
-      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-        {topGroups.map((group) => (
-          <div key={group.group} className="rounded-xl border border-[#f2f2f2] bg-[#fafafa] p-4">
-            <GroupPills group={group} />
+    <div className="grid gap-4 lg:grid-cols-3">
+      {METRIC_GROUPS.map((group) => (
+        <div key={group.groupKey} className="rounded-xl border border-[#f2f2f2] bg-[#fafafa] p-4">
+          <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#a1a1a1]">{t(`reports.${group.groupKey}`)}</p>
+          <div className="flex flex-wrap gap-2">
+            {group.metrics.map((id) => {
+              const active = selected.has(id)
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onToggle(id)}
+                  aria-pressed={active}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
+                    active
+                      ? 'border-[#171717] bg-[#171717] text-white'
+                      : 'border-[#ebebeb] bg-white text-[#4d4d4d] hover:border-[#d8d8d8]'
+                  }`}
+                >
+                  {t(`reports.metrics.${id}`)}
+                </button>
+              )
+            })}
           </div>
-        ))}
-      </div>
-
-      {/* Performance + Comparison — remaining groups */}
-      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-        {restGroups.map((group) => (
-          <div key={group.group} className="rounded-xl border border-[#f2f2f2] bg-[#fafafa] p-4">
-            <GroupPills group={group} />
-          </div>
-        ))}
-      </div>
+        </div>
+      ))}
     </div>
   )
 }
@@ -534,119 +349,234 @@ function EventSelector({ eventId, eventDates, customName, onEventChange, onDates
   )
 }
 
-// Report results ──────────────────────────────────────────────────────────────
+// Report preview ──────────────────────────────────────────────────────────────
 
-function ComparisonTable({ pairs }) {
-  const { t } = useTranslation()
+const num = (v) => (v == null ? '–' : arNum(v))
+const pct = (v) => (v == null ? '–' : `${arNum(v)}%`)
+const growth = (v) => (v == null ? '–' : `${v > 0 ? '+' : ''}${arNum(v)}%`)
+const comparable = (r, m) => m.previous?.readings > 0 && !r.period_status
+
+function Panel({ title, wide, children }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-[#ebebeb]">
-      <table className="min-w-full text-left text-sm">
-        <thead className="bg-[#fafafa]">
-          <tr>
-            <th className="px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8f8f8f]">{t('reports.metric')}</th>
-            <th className="px-4 py-2.5 text-right text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8f8f8f]">{t('reports.count')}</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-[#f2f2f2]">
-          {pairs.map(([label, value]) => (
-            <tr key={label}>
-              <td className="px-4 py-3 text-[#171717]">{label}</td>
-              <td className="px-4 py-3 text-right tabular-nums text-[#171717]">{arNum(value)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className={`rounded-2xl border border-[#ebebeb] bg-white p-4 ${wide ? 'lg:col-span-2' : ''}`}>
+      <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8f8f8f]">{title}</p>
+      {children}
     </div>
   )
 }
 
-function ComparisonChart({ pairs }) {
-  const data = pairs.map(([label, value], i) => ({ label, value, color: CHART_COLORS[i % CHART_COLORS.length] }))
+function HBar({ label, value, max, color, suffix }) {
   return (
-    <div className="h-[200px] w-full">
+    <div className="mb-2 flex items-center gap-3 text-sm">
+      <span className="w-36 shrink-0 text-[#4d4d4d]"><bdi>{label}</bdi></span>
+      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-[#f2f2f2]">
+        <div className="h-full rounded-full" style={{ width: `${max ? (100 * value) / max : 0}%`, background: color }} />
+      </div>
+      <span className="w-28 shrink-0 text-end tabular-nums text-[#171717]"><bdi>{num(value)}</bdi>{suffix && <bdi>{suffix}</bdi>}</span>
+    </div>
+  )
+}
+
+function FootfallBars({ data, xKey, xFormat, tipFormat }) {
+  return (
+    <div className="h-[200px] w-full" dir="ltr">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
           <CartesianGrid stroke="#f2f2f2" vertical={false} />
-          <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 12 }} />
-          <YAxis tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 11 }}
-            tickFormatter={(v) => v >= 1000 ? `${arNum((v / 1000).toFixed(1))}k` : arNum(v)} width={44} allowDecimals={false} />
-          <Tooltip contentStyle={tooltipStyle} formatter={(v) => [arNum(v)]} />
-          <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={64}>
-            {data.map((entry, i) => <Cell key={i} fill={entry.color} />)}
-          </Bar>
+          <XAxis dataKey={xKey} tickFormatter={xFormat} minTickGap={6} tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 11 }} />
+          <YAxis tickLine={false} axisLine={false} tick={{ fill: '#8f8f8f', fontSize: 11 }} width={36} allowDecimals={false} tickFormatter={arNum} />
+          <Tooltip contentStyle={tooltipStyle} formatter={(v) => [arNum(v)]} labelFormatter={tipFormat} />
+          <Bar dataKey="entries" fill={COLORS.blue} radius={[4, 4, 0, 0]} maxBarSize={36} />
         </BarChart>
       </ResponsiveContainer>
     </div>
   )
 }
 
-function ReportResultsCard({ result, onClearReport }) {
+function KpiCards({ m, r }) {
   const { t } = useTranslation()
-  const { agg, rows, metricIds, metricLabel, dateLabel, eventName, store, sensor, line } = result
-
+  const L = (id) => t(`reports.metrics.${id}`)
+  const cards = []
+  if ('entries' in m) cards.push([L('entries'), num(m.entries), `${num(m.readings)} ${t('reports.sensorReadings')}`, COLORS.entries])
+  if ('peak_hour' in m) cards.push([L('peak_hour'), m.peak_hour?.label ?? '–', m.peak_hour ? `${num(m.peak_hour.entries)} ${L('entries')} · ${t('reports.timezone')}` : t('reports.noData'), COLORS.blue])
+  if ('busiest_day' in m) cards.push([L('busiest_day'), m.busiest_day ? formatDateShort(m.busiest_day.date) : '–', m.busiest_day ? `${num(m.busiest_day.entries)} ${L('entries')}` : t('reports.noData'), COLORS.blue])
+  if ('avg_entries_per_active_hour' in m) cards.push([L('avg_entries_per_active_hour'), num(m.avg_entries_per_active_hour), `${num(m.active_hours)} ${t('reports.activeHours')}`, COLORS.teal])
+  if ('exits' in m) cards.push([L('exits'), num(m.exits), '', COLORS.exits])
+  if ('group_arrivals' in m) cards.push([L('group_arrivals'), num(m.group_arrivals), '', COLORS.purple])
+  if ('previous' in m) {
+    const ok = comparable(r, m)
+    cards.push([L('period_comparison'), ok ? growth(m.previous.entries_growth_pct) : t('reports.na'), `${t('reports.previous')}: ${ok ? num(m.previous.entries) : t('reports.na')}`, COLORS.purple])
+  }
+  if (!cards.length) return null
   return (
-    <div className="rounded-[20px] border border-[#0070f3]/20 bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
-      {/* Header */}
-      <div className="mb-5 flex items-start justify-between gap-3">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {cards.map(([label, value, sub, color]) => (
+        <div key={label} className="rounded-2xl border border-[#ebebeb] bg-white p-4" style={{ borderTop: `3px solid ${color}` }}>
+          <p className="text-xs font-medium text-[#8f8f8f]">{label}</p>
+          <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-[#171717]"><bdi>{value}</bdi></p>
+          {sub && <p className="mt-1 text-[11px] text-[#a1a1a1]">{sub}</p>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function MetricPanels({ m, r }) {
+  const { t } = useTranslation()
+  const L = (id) => t(`reports.metrics.${id}`)
+  const active = (m.hourly ?? []).filter((h) => h.entries)
+  const hours = active.length ? m.hourly.slice(active[0].hour, active[active.length - 1].hour + 1) : []
+  return (
+    <div className="grid gap-3 lg:grid-cols-2">
+      {'hourly' in m && (
+        <Panel title={`${L('hourly_footfall')} · ${t('reports.timezone')}`}>
+          {hours.length ? <FootfallBars data={hours} xKey="hour" xFormat={(h) => String(h).padStart(2, '0')}
+              tipFormat={(h) => `${String(h).padStart(2, '0')}:00–${String((h + 1) % 24).padStart(2, '0')}:00`} />
+            : <p className="py-8 text-center text-sm text-[#a1a1a1]">{t('reports.noData')}</p>}
+        </Panel>
+      )}
+      {('male' in m || 'female_unclassified' in m) && (
+        <Panel title={[('male' in m) && L('male'), ('female_unclassified' in m) && L('female_unclassified')].filter(Boolean).join(' / ')}>
+          {'male' in m && <HBar label={L('male')} value={m.male} max={m.male + (m.female_unclassified ?? 0)} color={COLORS.blue} suffix={` · ${pct(m.male_pct)}`} />}
+          {'female_unclassified' in m && <HBar label={`${L('female_unclassified')}*`} value={m.female_unclassified} max={(m.male ?? 0) + m.female_unclassified} color={COLORS.female} suffix={` · ${pct(m.female_unclassified_pct)}`} />}
+          {'female_unclassified' in m && <p className="mt-2 text-[11px] text-[#8f8f8f]">* {t('reports.femaleNote')}</p>}
+        </Panel>
+      )}
+      {'daily' in m && (
+        <Panel title={`${L('daily_footfall')} · ${t('reports.timezone')}`} wide>
+          <FootfallBars data={r.period_status ? m.daily.filter((d) => d.date <= r.today_local) : m.daily} xKey="date" xFormat={(d) => String(d).slice(m.daily.length <= 31 ? 8 : 5)} tipFormat={formatDateShort} />
+        </Panel>
+      )}
+      {'exits' in m && 'entries' in m && (
+        <Panel title={L('in_vs_out')}>
+          <HBar label={L('entries')} value={m.entries} max={Math.max(m.entries, m.exits)} color={COLORS.entries} />
+          <HBar label={L('exits')} value={m.exits} max={Math.max(m.entries, m.exits)} color={COLORS.exits} />
+        </Panel>
+      )}
+      {'previous' in m && (
+        <Panel title={L('period_comparison')}>
+          <HBar label={t('reports.current')} value={m.entries} max={Math.max(m.entries, m.previous.entries)} color={COLORS.purple} />
+          {comparable(r, m) && <HBar label={t('reports.previous')} value={m.previous.entries} max={Math.max(m.entries, m.previous.entries)} color="#c4b5fd" />}
+          <p className="text-xs text-[#8f8f8f]">{t('reports.change')}: <span className="font-semibold text-[#171717]">{comparable(r, m) ? growth(m.previous.entries_growth_pct) : t('reports.na')}</span></p>
+        </Panel>
+      )}
+      {'age_dist' in m && (
+        <Panel title={L('age_distribution')}>
+          {AGE_BUCKETS.map((b, i) => <HBar key={b} label={b} value={m.age_dist[i]} max={Math.max(...m.age_dist)} color={COLORS.teal} />)}
+        </Panel>
+      )}
+      {'weekly' in m && (
+        <Panel title={L('weekly_footfall')}>
+          <table className="min-w-full text-sm">
+            <thead><tr className="text-[11px] uppercase tracking-[0.1em] text-[#8f8f8f]">
+              <th className="py-1.5 text-start font-semibold">{t('reports.weekStarting')}</th>
+              <th className="py-1.5 text-end font-semibold">{L('entries')}</th>
+              <th className="py-1.5 text-end font-semibold">{t('reports.days')}</th>
+            </tr></thead>
+            <tbody className="divide-y divide-[#f2f2f2]">
+              {m.weekly.map((w) => (
+                <tr key={w.week_start}>
+                  <td className="py-1.5">{formatDateShort(w.week_start)}</td>
+                  <td className="py-1.5 text-end tabular-nums">{num(w.entries)}</td>
+                  <td className="py-1.5 text-end tabular-nums">{num(w.days_in_period)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      )}
+    </div>
+  )
+}
+
+function ReportPreview({ result, onClearReport }) {
+  const { t } = useTranslation()
+  const L = (id) => t(`reports.metrics.${id}`)
+  const { lines, combined } = result
+  const stores = [...new Set(lines.map((l) => l.store_name))].join(', ')
+  return (
+    <div className="space-y-5 rounded-[20px] border border-[#0070f3]/20 bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
+      <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
             <Sparkles size={16} className="text-[#0070f3]" />
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#0070f3]">{t('reports.reportResult')}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#0070f3]">{t('reports.previewTitle')}</p>
           </div>
-          <h2 className="mt-1.5 text-xl font-semibold tracking-[-0.03em] text-[#171717]">
-            {eventName ? `${eventName} — ${metricLabel}` : metricLabel}
-          </h2>
-          <p className="mt-1 text-sm text-[#8f8f8f]">{dateLabel}</p>
-          {(store || sensor || line) && (
-            <p className="mt-0.5 text-xs text-[#a1a1a1]">
-              {[store, sensor, line].filter(Boolean).join(' · ')}
-            </p>
-          )}
+          <h2 className="mt-1.5 text-xl font-semibold tracking-[-0.03em] text-[#171717]">{result.report_name}</h2>
+          <p className="mt-1 text-sm text-[#8f8f8f]">
+            {formatDateShort(result.start_date)} – {formatDateShort(result.end_date)} · {t('reports.timezone')}
+            {stores && ` · ${stores}`}
+          </p>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#8f8f8f]">
+            {result.period_status && (
+              <span className="rounded border border-[#0070f3] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#0070f3]">
+                {t(result.period_status === 'month_to_date' ? 'reports.monthToDate' : 'reports.periodToDate')}
+              </span>
+            )}
+            {t('reports.dataThrough')}: <bdi>{result.data_through ? result.data_through.replace('T', ' ').slice(0, 16) : t('reports.na')}</bdi>
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={onClearReport}
-          className="rounded-full border border-[#ebebeb] px-3 py-1.5 text-xs text-[#8f8f8f] hover:border-[#d8d8d8] hover:text-[#4d4d4d]"
-        >
+        <button type="button" onClick={onClearReport}
+          className="rounded-full border border-[#ebebeb] px-3 py-1.5 text-xs text-[#8f8f8f] hover:border-[#d8d8d8] hover:text-[#4d4d4d]">
           {t('reports.clear')}
         </button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {metricIds.map((id) => {
-          const isComparison = COMPARISON_IDS.has(id)
-          const metricDef = ALL_METRICS.find((m) => m.id === id)
-          const label = metricDef?.labelKey ? t(`reports.${metricDef.labelKey}`) : (metricDef?.label ?? id)
-          const pairs = isComparison ? getComparisonPairs(id, agg) : null
-          const scalar = !isComparison ? computeScalar(id, agg, rows) : null
-          const isPeakHour = id === 'peak_hour'
-
-          return (
-            <div key={id} className="rounded-2xl bg-[#fafafa] p-4">
-              <p className="text-xs font-medium text-[#8f8f8f]">{label}</p>
-              {isComparison ? (
-                <div className="mt-3 space-y-1.5">
-                  {pairs.map(([pairLabel, value]) => (
-                    <div key={pairLabel} className="flex items-center justify-between gap-2">
-                      <span className="text-xs text-[#4d4d4d]">{pairLabel}</span>
-                      <span className="text-sm font-semibold tabular-nums text-[#171717]">{arNum(value)}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <>
-                  <p className={`mt-2 font-semibold tabular-nums tracking-tight text-[#171717] ${isPeakHour ? 'text-xl' : 'text-3xl'}`}>
-                    {isPeakHour ? (scalar ?? 'N/A') : arNum(scalar)}
-                  </p>
-                  {!isPeakHour && id !== 'avg_hourly' && (
-                    <p className="mt-1 text-[11px] text-[#a1a1a1]">{arNum(rows.length)} {rows.length !== 1 ? t('sensorDetails.readings') : t('sensorDetails.reading')}</p>
-                  )}
-                </>
-              )}
-            </div>
-          )
-        })}
+      <div className="rounded-2xl border border-[#ebebeb] bg-[#fafafa] p-4">
+        <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8f8f8f]">{t('reports.insights')}</p>
+        <ul className="list-disc space-y-1 ps-5 text-sm text-[#171717]">
+          {result.insights.map((s) => <li key={s}>{s}</li>)}
+        </ul>
       </div>
+
+      {combined && (
+        <section className="space-y-3">
+          <div className="rounded-xl border border-[#ddd6fe] bg-[#f5f3ff] px-4 py-3 text-sm text-[#4c1d95]">
+            <span className="font-semibold">{t('reports.combinedLabel')}.</span> {t('reports.combinedNote')}
+          </div>
+          <div className="overflow-x-auto rounded-2xl border border-[#ebebeb]">
+            <table className="min-w-full text-sm">
+              <thead className="bg-[#fafafa] text-[11px] uppercase tracking-[0.1em] text-[#8f8f8f]">
+                <tr>
+                  <th className="px-4 py-2.5 text-start font-semibold">{t('reports.lineSection')}</th>
+                  <th className="px-4 py-2.5 text-start font-semibold">{t('common.sensor')}</th>
+                  {'entries' in combined.metrics && <th className="px-4 py-2.5 text-end font-semibold">{L('entries')}</th>}
+                  {'exits' in combined.metrics && <th className="px-4 py-2.5 text-end font-semibold">{L('exits')}</th>}
+                  {'peak_hour' in combined.metrics && <th className="px-4 py-2.5 text-end font-semibold">{L('peak_hour')}</th>}
+                  <th className="px-4 py-2.5 text-end font-semibold">{t('reports.sensorReadings')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#f2f2f2]">
+                {[...lines, { line_uuid: 'combined', line_name: t('reports.combinedLabel'), sensor_name: '–', metrics: combined.metrics }].map((l) => (
+                  <tr key={`${l.sensor_id}:${l.line_uuid}`} className={l.line_uuid === 'combined' ? 'bg-[#f5f3ff] font-semibold' : ''}>
+                    <td className="px-4 py-2.5">{l.line_name}</td>
+                    <td className="px-4 py-2.5 text-[#8f8f8f]">{l.sensor_name}</td>
+                    {'entries' in combined.metrics && <td className="px-4 py-2.5 text-end tabular-nums">{num(l.metrics.entries)}</td>}
+                    {'exits' in combined.metrics && <td className="px-4 py-2.5 text-end tabular-nums">{num(l.metrics.exits)}</td>}
+                    {'peak_hour' in combined.metrics && <td className="px-4 py-2.5 text-end"><bdi>{l.metrics.peak_hour?.label ?? '–'}</bdi></td>}
+                    <td className="px-4 py-2.5 text-end tabular-nums">{num(l.metrics.readings)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <details open className="rounded-2xl border border-[#ddd6fe] p-4">
+            <summary className="cursor-pointer text-sm font-semibold text-[#4c1d95]">{t('reports.combinedLabel')}</summary>
+            <div className="mt-4 space-y-3"><KpiCards m={combined.metrics} r={result} /><MetricPanels m={combined.metrics} r={result} /></div>
+          </details>
+        </section>
+      )}
+
+      {lines.map((l, i) => (
+        <details key={`${l.sensor_id}:${l.line_uuid}`} open className="rounded-2xl border border-[#ebebeb] p-4" style={{ borderInlineStart: `4px solid ${COLORS.blue}` }}>
+          <summary className="cursor-pointer">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8f8f8f]">{t('reports.lineSection')} <bdi>{i + 1}/{lines.length}</bdi></span>
+            <span className="ms-2 text-base font-semibold text-[#171717]">{l.line_name}</span>
+            <span className="ms-2 text-xs text-[#a1a1a1]">{l.sensor_name} · {l.store_name}</span>
+          </summary>
+          <div className="mt-4 space-y-3"><KpiCards m={l.metrics} r={result} /><MetricPanels m={l.metrics} r={result} /></div>
+        </details>
+      ))}
     </div>
   )
 }
@@ -654,17 +584,20 @@ function ReportResultsCard({ result, onClearReport }) {
 // ─── Main component ──────────────────────────────────────────────────────────
 
 export default function Reports({ token, onOpenAnalytics }) {
-  const { t } = useTranslation()
-  // ── Existing state ─────────────────────────────────────────────────────────
-  const [selectedFormat, setSelectedFormat] = useState('csv')
+  const { t, i18n } = useTranslation()
 
   // ── Store / sensor / line ──────────────────────────────────────────────────
   const { stores, loading: storesLoading } = useStores(token)
   const { sensors, loading: sensorsLoading } = useSensors(token)
   const [selectedStoreId, setSelectedStoreId] = useState('all')
   const [selectedSensorId, setSelectedSensorId] = useState('all')
-  const [selectedLine, setSelectedLine] = useState('all')
-  const [knownLines, setKnownLines] = useState([]) // populated after first fetch
+  // Lines are loaded per store/sensor scope; loading = the loaded scope is not the current one.
+  const linesScope = `${selectedStoreId}|${selectedSensorId}`
+  const [linesState, setLinesState] = useState({ scope: null, lines: [], error: '' })
+  const lines = linesState.lines
+  const linesLoading = Boolean(token) && linesState.scope !== linesScope
+  const [selectedLines, setSelectedLines] = useState(new Set()) // line_uuids; empty = all in scope
+  const [reportName, setReportName] = useState('')
 
   // Filter sensors by selected store
   const filteredSensors = useMemo(() => {
@@ -672,24 +605,38 @@ export default function Reports({ token, onOpenAnalytics }) {
     return sensors.filter((s) => String(s.store_id) === String(selectedStoreId))
   }, [sensors, selectedStoreId])
 
-  // Filter lines by selected store + sensor
-  const filteredLines = useMemo(() => {
-    return knownLines.filter((line) =>
-      (selectedStoreId === 'all' || String(line.store_id) === String(selectedStoreId)) &&
-      (selectedSensorId === 'all' || String(line.sensor_id) === String(selectedSensorId)),
-    )
-  }, [knownLines, selectedStoreId, selectedSensorId])
-
-  // Reset sensor + line when store changes
+  // Reset sensor when store changes
   useEffect(() => {
     setSelectedSensorId('all')
-    setSelectedLine('all')
   }, [selectedStoreId])
 
-  // Reset line when sensor changes
+  // Counting lines the user can access within the store / sensor scope
   useEffect(() => {
-    setSelectedLine('all')
-  }, [selectedSensorId])
+    if (!token) return
+    const controller = new AbortController()
+    const qp = new URLSearchParams()
+    if (selectedStoreId !== 'all') qp.append('store_id', selectedStoreId)
+    if (selectedSensorId !== 'all') qp.append('sensor_id', selectedSensorId)
+    const scope = `${selectedStoreId}|${selectedSensorId}`
+    apiFetch(`/reports/lines?${qp}`, token, { signal: controller.signal })
+      .then((data) => {
+        setLinesState({ scope, lines: data.lines, error: '' })
+        setSelectedLines(new Set())
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') setLinesState({ scope, lines: [], error: err.message })
+      })
+    return () => controller.abort()
+  }, [token, selectedStoreId, selectedSensorId])
+
+  function toggleLine(uuid) {
+    setSelectedLines((prev) => {
+      const next = new Set(prev)
+      if (next.has(uuid)) next.delete(uuid)
+      else next.add(uuid)
+      return next
+    })
+  }
 
   // ── Report mode ────────────────────────────────────────────────────────────
   // 'standard' or 'event'
@@ -703,6 +650,8 @@ export default function Reports({ token, onOpenAnalytics }) {
     weekDate:    today(),
     month:       now.getMonth() + 1,
     monthYear:   now.getFullYear(),
+    quarter:     Math.floor(now.getMonth() / 3) + 1,
+    quarterYear: now.getFullYear(),
     year:        now.getFullYear(),
     customStart: today(),
     customEnd:   today(),
@@ -713,17 +662,13 @@ export default function Reports({ token, onOpenAnalytics }) {
   }
 
   // ── Metric ─────────────────────────────────────────────────────────────────
-  const [selectedMetrics, setSelectedMetrics] = useState(new Set(['total_in']))
+  const [selectedMetrics, setSelectedMetrics] = useState(new Set(DEFAULT_METRICS))
 
   function toggleMetric(id) {
     setSelectedMetrics((prev) => {
       const next = new Set(prev)
-      if (next.has(id)) {
-        if (next.size === 1) return prev // keep at least one selected
-        next.delete(id)
-      } else {
-        next.add(id)
-      }
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
       return next
     })
   }
@@ -750,6 +695,7 @@ export default function Reports({ token, onOpenAnalytics }) {
   const [reportLoading, setReportLoading] = useState(false)
   const [reportError, setReportError]     = useState('')
   const [reportResult, setReportResult]   = useState(null)
+  const [exporting, setExporting]         = useState(null) // 'pdf' | 'csv' | null
   const abortRef = useRef(null)
 
   // Compute the date range for the current filter state
@@ -761,28 +707,50 @@ export default function Reports({ token, onOpenAnalytics }) {
       case 'day':    return [periodState.day, periodState.day]
       case 'week':   return isoWeekBounds(periodState.weekDate)
       case 'month':  return monthBounds(periodState.monthYear, periodState.month)
+      case 'quarter': return quarterBounds(periodState.quarterYear, periodState.quarter)
       case 'year':   return yearBounds(periodState.year)
       case 'custom': return [periodState.customStart, periodState.customEnd]
       default:       return [today(), today()]
     }
   }
 
-  function resolveDateLabel([start, end]) {
-    if (start === end) return formatDateShort(start)
-    return `${formatDateShort(start)} – ${formatDateShort(end)}`
-  }
-
-  async function handleGenerateReport() {
+  // Request body shared by preview and exports (validated again on the server)
+  function buildRequest() {
     const [startDate, endDate] = resolveDateRange()
-
     if (!startDate || !endDate) {
       setReportError(t('reports.dateError'))
-      return
+      return null
     }
     if (startDate > endDate) {
       setReportError(t('reports.startDateError'))
-      return
+      return null
     }
+    if (selectedMetrics.size === 0) {
+      setReportError(t('reports.selectMetricError'))
+      return null
+    }
+    let name = reportName.trim()
+    if (!name && reportMode === 'event') {
+      name = eventId === 'custom'
+        ? (customEventName.trim() || 'Custom Event')
+        : FESTIVAL_EVENTS.find((e) => e.id === eventId)?.name ?? ''
+    }
+    return {
+      report_name: name || null,
+      start_date: startDate,
+      end_date: endDate,
+      store_ids: selectedStoreId === 'all' ? [] : [Number(selectedStoreId)],
+      sensor_ids: selectedSensorId === 'all' ? [] : [Number(selectedSensorId)],
+      line_uuids: [...selectedLines],
+      metrics: ALL_METRIC_IDS.filter((id) => selectedMetrics.has(id)),
+      language: i18n.language === 'ar' ? 'ar' : 'en',
+    }
+  }
+
+  async function handleGenerateReport() {
+    setReportError('')
+    const body = buildRequest()
+    if (!body) return
 
     // Abort any previous in-flight request
     if (abortRef.current) abortRef.current.abort()
@@ -790,87 +758,40 @@ export default function Reports({ token, onOpenAnalytics }) {
     abortRef.current = controller
 
     setReportLoading(true)
-    setReportError('')
     setReportResult(null)
-
     try {
-      const params = { start_date: startDate, end_date: endDate }
-      if (selectedSensorId !== 'all') params.sensor_id = selectedSensorId
-
-      const allRows = await fetchAllReadings(token, params, controller.signal)
-
-      // Discover lines from the fetched data and merge into knownLines
-      setKnownLines((prev) => {
-        const map = new Map(prev.map((l) => [`${l.sensor_id}:${l.line_id}`, l]))
-        for (const r of allRows) {
-          const key = `${r.sensor_id}:${r.line_id}`
-          if (!map.has(key)) {
-            map.set(key, {
-              key,
-              sensor_id: r.sensor_id,
-              store_id:  r.store_id,
-              line_id:   r.line_id,
-              line_name: r.line_name || `Line ${r.line_id}`,
-              sensor_name: sensors.find((s) => String(s.id) === String(r.sensor_id))?.name || `Sensor ${r.sensor_id}`,
-            })
-          }
-        }
-        return [...map.values()].sort((a, b) => a.line_name.localeCompare(b.line_name))
-      })
-
-      // Apply line filter client-side
-      const rows = selectedLine === 'all'
-        ? allRows
-        : allRows.filter((r) => `${r.sensor_id}:${r.line_id}` === selectedLine)
-
-      const agg  = aggregateReadings(rows)
-
-      const metricIds   = [...selectedMetrics]
-      const metricLabel = metricIds.map((id) => {
-        const m = ALL_METRICS.find((m) => m.id === id)
-        return m?.label ?? id
-      }).join(', ')
-
-      const storeName  = selectedStoreId  !== 'all' ? stores.find((s)  => String(s.id)  === String(selectedStoreId))?.name  : null
-      const sensorName = selectedSensorId !== 'all' ? sensors.find((s) => String(s.id) === String(selectedSensorId))?.name : null
-      const lineName   = selectedLine     !== 'all' ? knownLines.find((l) => l.key === selectedLine)?.line_name : null
-
-      let eventName = null
-      if (reportMode === 'event') {
-        if (eventId === 'custom') {
-          eventName = customEventName.trim() || 'Custom Event'
-        } else {
-          eventName = FESTIVAL_EVENTS.find((e) => e.id === eventId)?.name ?? null
-        }
-      }
-
-      setReportResult({
-        agg, rows, metricIds, metricLabel,
-        dateLabel: resolveDateLabel([startDate, endDate]),
-        startDate, endDate,
-        eventName,
-        store:  storeName,
-        sensor: sensorName,
-        line:   lineName,
-        generatedAt: new Date(),
-      })
+      setReportResult(await apiPost('/reports/preview', token, body, { signal: controller.signal }))
     } catch (err) {
-      if (err.name !== 'AbortError') {
-        setReportError(err.message || 'Failed to fetch report data.')
-      }
+      if (err.name !== 'AbortError') setReportError(err.message || 'Failed to generate the report preview.')
     } finally {
       setReportLoading(false)
     }
   }
 
+  async function handleExport(kind) {
+    setReportError('')
+    const body = buildRequest()
+    if (!body) return
+    setExporting(kind)
+    try {
+      downloadBlob(await apiPost(`/reports/export/${kind}`, token, body, { download: true }))
+    } catch (err) {
+      setReportError(err.message || 'Export failed.')
+    } finally {
+      setExporting(null)
+    }
+  }
+
   // ── Summary (uses live report data when available, static fallback otherwise) ─
   const summary = useMemo(() => {
-    if (reportResult?.rows?.length) {
-      const rows = reportResult.rows
-      const totalEntries  = rows.reduce((s, r) => s + (r.individuals_in  ?? 0), 0)
-      const totalExits    = rows.reduce((s, r) => s + (r.individuals_out ?? 0), 0)
-      const activeSensors = new Set(rows.map((r) => r.sensor_id)).size
-      return { totalEntries, totalExits, activeSensors }
+    if (reportResult?.lines?.length) {
+      const m = (reportResult.combined ?? reportResult.lines[0]).metrics
+      return {
+        totalEntries: m.entries,
+        totalExits: m.exits,
+        activeSensors: new Set(reportResult.lines.filter((l) => l.metrics.readings > 0).map((l) => l.sensor_id)).size,
+        combined: Boolean(reportResult.combined),
+      }
     }
     const totalEntries = STATIC_ROWS.reduce((s, r) => s + r.entries, 0)
     const totalExits   = STATIC_ROWS.reduce((s, r) => s + r.exits, 0)
@@ -880,38 +801,6 @@ export default function Reports({ token, onOpenAnalytics }) {
       activeSensors: new Set(STATIC_ROWS.map((r) => r.sensor)).size,
     }
   }, [reportResult])
-
-  // ── Export ─────────────────────────────────────────────────────────────────
-  function handleExport() {
-    if (selectedFormat === 'csv') {
-      let csv
-      if (reportResult) {
-        const { agg, rows, metricIds, metricLabel, startDate, endDate, eventName, store, sensor } = reportResult
-        const meta = {
-          store, sensor, line,
-          reportType:  reportMode === 'event' ? 'Event Report' : 'Standard Report',
-          metricLabel,
-          startDate, endDate,
-          eventName,
-        }
-        csv = buildReportCsv(meta, rows, agg, metricIds[0])
-      } else {
-        csv = buildStaticCsv([...STATIC_ROWS].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)))
-      }
-
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-      const url  = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href     = url
-      link.download = `visitor-report-${new Date().toISOString().slice(0, 10)}.csv`
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      URL.revokeObjectURL(url)
-      return
-    }
-    window.alert(`${selectedFormat.toUpperCase()} export is ready for integration with the backend export route.`)
-  }
 
   // ─── Render ─────────────────────────────────────────────────────────────────
   return (
@@ -940,8 +829,8 @@ export default function Reports({ token, onOpenAnalytics }) {
       {/* ── Existing summary cards (unchanged) ── */}
       <div className="grid gap-4 md:grid-cols-3">
         {[
-          { label: t('reports.totalEntries'),  value: arNum(summary.totalEntries) },
-          { label: t('reports.totalExits'),    value: arNum(summary.totalExits) },
+          { label: t('reports.totalEntries') + (summary.combined ? ` · ${t('reports.combinedLabel')}` : ''), value: num(summary.totalEntries) },
+          { label: t('reports.totalExits') + (summary.combined ? ` · ${t('reports.combinedLabel')}` : ''),   value: num(summary.totalExits) },
           { label: t('reports.activeSensors'), value: arNum(summary.activeSensors) },
         ].map((item) => (
           <div key={item.label} className="rounded-2xl border border-[#ebebeb] bg-[#fafafa] p-5">
@@ -991,25 +880,44 @@ export default function Reports({ token, onOpenAnalytics }) {
                 </SelectWrapper>
               </FieldRow>
 
-              <FieldRow label={t('common.countingLine')}>
-                <SelectWrapper
-                  value={selectedLine}
-                  onChange={setSelectedLine}
-                  disabled={filteredLines.length === 0}
-                >
-                  <option value="all">{t('common.allLines')}</option>
-                  {filteredLines.map((l) => (
-                    <option key={l.key} value={l.key}>
-                      {selectedSensorId === 'all' ? `${l.sensor_name} · ${l.line_name}` : l.line_name}
-                    </option>
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[#8f8f8f]">{t('reports.countingLines')}</span>
+                  <div className="flex gap-3 text-xs">
+                    <button type="button" onClick={() => setSelectedLines(new Set(lines.map((l) => l.line_uuid)))}
+                      disabled={!lines.length} className="font-medium text-[#0070f3] hover:underline disabled:opacity-40">{t('reports.selectAll')}</button>
+                    <button type="button" onClick={() => setSelectedLines(new Set())}
+                      disabled={!selectedLines.size} className="font-medium text-[#8f8f8f] hover:underline disabled:opacity-40">{t('reports.clearAll')}</button>
+                  </div>
+                </div>
+                <div className="max-h-44 space-y-0.5 overflow-y-auto rounded-lg border border-[#ebebeb] p-1.5">
+                  {linesLoading ? (
+                    <div className="flex justify-center py-3"><Loader2 size={16} className="animate-spin text-[#8f8f8f]" /></div>
+                  ) : linesState.error ? (
+                    <p role="alert" className="px-2 py-2 text-xs text-red-700">{linesState.error}</p>
+                  ) : lines.length === 0 ? (
+                    <p className="px-2 py-2 text-xs text-[#a1a1a1]">{t('reports.noLinesFound')}</p>
+                  ) : lines.map((l) => (
+                    <label key={`${l.sensor_id}:${l.line_uuid}`} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-[#fafafa]">
+                      <input type="checkbox" checked={selectedLines.has(l.line_uuid)} onChange={() => toggleLine(l.line_uuid)}
+                        className="h-4 w-4 accent-[#171717]" />
+                      <span className="text-[#171717]">{l.line_name}</span>
+                      <span className="ms-auto truncate text-xs text-[#a1a1a1]">{l.sensor_name}</span>
+                    </label>
                   ))}
-                </SelectWrapper>
-              </FieldRow>
+                </div>
+                <p className="mt-1 text-[11px] text-[#a1a1a1]">{t('reports.linesHint')}</p>
+              </div>
             </div>
 
             {/* Right — Report type + period / event inputs */}
             <div className="flex flex-col gap-4">
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#a1a1a1]">{t('reports.period')}</p>
+
+              <FieldRow label={t('reports.reportName')}>
+                <input type="text" value={reportName} onChange={(e) => setReportName(e.target.value)}
+                  placeholder={t('reports.reportNamePlaceholder')} maxLength={120} className={inputCls} />
+              </FieldRow>
 
               {/* Report mode toggle */}
               <div>
@@ -1034,6 +942,7 @@ export default function Reports({ token, onOpenAnalytics }) {
                         { value: 'day',    label: t('reports.day') },
                         { value: 'week',   label: t('reports.week') },
                         { value: 'month',  label: t('reports.month') },
+                        { value: 'quarter', label: t('reports.quarter') },
                         { value: 'year',   label: t('reports.year') },
                         { value: 'custom', label: t('reports.custom') },
                       ]}
@@ -1070,11 +979,17 @@ export default function Reports({ token, onOpenAnalytics }) {
           <div>
             <div className="mb-3 flex items-center gap-2">
               <p className="text-xs font-medium text-[#8f8f8f]">{t('reports.reportMetric')}</p>
-              {selectedMetrics.size > 1 && (
+              {selectedMetrics.size > 0 && (
                 <span className="rounded-full bg-[#171717] px-2 py-0.5 text-[10px] font-semibold text-white">
                   {selectedMetrics.size} {t('reports.selected')}
                 </span>
               )}
+              <div className="ms-auto flex gap-3 text-xs">
+                <button type="button" onClick={() => setSelectedMetrics(new Set(ALL_METRIC_IDS))}
+                  className="font-medium text-[#0070f3] hover:underline">{t('reports.selectAll')}</button>
+                <button type="button" onClick={() => setSelectedMetrics(new Set())}
+                  className="font-medium text-[#8f8f8f] hover:underline">{t('reports.clearAll')}</button>
+              </div>
             </div>
             <MetricSelector selected={selectedMetrics} onToggle={toggleMetric} />
           </div>
@@ -1098,8 +1013,21 @@ export default function Reports({ token, onOpenAnalytics }) {
               className="inline-flex items-center gap-2 rounded-full bg-[#171717] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#2b2b2b] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {reportLoading ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-              {reportLoading ? t('reports.generating') : t('reports.generate')}
+              {reportLoading ? t('reports.generating') : t('reports.generatePreview')}
             </button>
+
+            {[['pdf', FileText, t('reports.downloadPdf')], ['csv', TableProperties, t('reports.exportCsv')]].map(([kind, Icon, text]) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => handleExport(kind)}
+                disabled={!token || exporting !== null}
+                className="inline-flex items-center gap-2 rounded-full border border-[#171717] bg-white px-5 py-2.5 text-sm font-medium text-[#171717] transition hover:bg-[#fafafa] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {exporting === kind ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />}
+                {exporting === kind ? t('reports.downloading') : text}
+              </button>
+            ))}
 
             <button
               type="button"
@@ -1118,69 +1046,13 @@ export default function Reports({ token, onOpenAnalytics }) {
         </div>
       </div>
 
-      {/* ── NEW: Report Results ── */}
+      {/* ── Report Preview ── */}
       {reportResult && (
-        <ReportResultsCard
+        <ReportPreview
           result={reportResult}
           onClearReport={() => setReportResult(null)}
         />
       )}
-
-      {/* ── Existing: Export format card (unchanged) ── */}
-      <div className="rounded-[20px] border border-[#ebebeb] bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <p className="text-sm font-medium text-[#171717]">{t('reports.exportFormat')}</p>
-            <p className="mt-1 text-sm text-[#8f8f8f]">
-              {reportResult
-                ? t('reports.exportFormatDescResult')
-                : t('reports.exportFormatDesc')}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            {exportOptions.map(({ value, labelKey, descKey, icon: Icon }) => {
-              const active = selectedFormat === value
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => setSelectedFormat(value)}
-                  className={`flex items-center gap-3 rounded-full border px-4 py-2.5 text-left transition-all ${
-                    active
-                      ? 'border-[#171717] bg-[#171717] text-white shadow-[0_8px_24px_rgba(23,23,23,0.12)]'
-                      : 'border-[#ebebeb] bg-[#fafafa] text-[#171717] hover:border-[#d8d8d8]'
-                  }`}
-                >
-                  <span className={`flex h-8 w-8 items-center justify-center rounded-full ${active ? 'bg-white/10' : 'bg-white'}`}>
-                    <Icon size={15} />
-                  </span>
-                  <span>
-                    <span className="block text-sm font-semibold">{labelKey}</span>
-                    <span className={`block text-[11px] ${active ? 'text-white/70' : 'text-[#8f8f8f]'}`}>{t(`reports.${descKey}`)}</span>
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-[#ebebeb] bg-[#fafafa] p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-sm text-[#4d4d4d]">
-            <CalendarRange size={16} className="text-[#8f8f8f]" />
-            {reportResult
-              ? `${t('reports.reportPrefix')} ${reportResult.dateLabel}`
-              : `${t('reports.lastSync')} ${formatDateTime('2026-11-03T08:45:00Z')}`}
-          </div>
-          <button
-            type="button"
-            onClick={handleExport}
-            className="inline-flex items-center justify-center gap-2 rounded-full bg-[#171717] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#2b2b2b]"
-          >
-            <Download size={16} />
-            {t('reports.downloadBtn', { format: selectedFormat.toUpperCase() })}
-          </button>
-        </div>
-      </div>
 
       {/* ── Existing: Recent readings table (unchanged) ── */}
       <div className="rounded-[20px] border border-[#ebebeb] bg-white p-4 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
@@ -1241,7 +1113,7 @@ export default function Reports({ token, onOpenAnalytics }) {
         <div className="flex items-center gap-2">
           <ArrowDownToLine size={16} className="text-[#8f8f8f]" />
           {reportResult
-            ? t('reports.reportGenerated', { count: arNum(reportResult.rows.length) })
+            ? t('reports.reportGenerated', { count: arNum(reportResult.lines.reduce((s, l) => s + l.metrics.readings, 0)) })
             : t('reports.readyToExport')}
         </div>
         <span className="text-[11px] uppercase tracking-[0.12em] text-[#8f8f8f]">

@@ -67,8 +67,8 @@ class ManagerStatusRequest(BaseModel):
 class SensorCreateRequest(BaseModel):
     name: str
     store_id: int
-    milesight_device_id: str
-    serial_number: str | None = None
+    # Required: it is the device's HTTP Basic username, so no ':' or whitespace.
+    serial_number: str = Field(min_length=1, max_length=100, pattern=r"^[^:\s]+$")
     model: str = "VS125"
     firmware_version: str | None = None
     ip_address: str | None = None

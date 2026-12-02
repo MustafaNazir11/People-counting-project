@@ -1,3 +1,4 @@
+import base64
 from datetime import datetime, timezone
 import hashlib
 import os
@@ -8,21 +9,19 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy import select , update
 from sqlalchemy.ext.asyncio import AsyncSession
-from fastapi import APIRouter, Request, HTTPException
-from app.database import AsyncSessionLocal
 from app.models import (
+    Organization,
     Sensor,
     SensorConfiguration,
     SensorDeviceInfo,
     SensorIngestCredential,
     SensorLineReading,
     SensorRegionReading,
+    Store,
 )
 
 
 import logging
-
-router = APIRouter(prefix="/vs125", tags=["VS125"])
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +32,28 @@ _AGE_BUCKET_ORDER = [
 
 def hash_ingest_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def generate_ingest_token() -> str:
+    """New per-sensor credential secret (49 chars); only its SHA-256 hash is stored."""
+    return f"vs125_{secrets.token_urlsafe(32)}"
+
+
+def parse_basic_auth(header: str | None) -> tuple[str, str] | None:
+    """Return (username, password) from an HTTP Basic header, or None if malformed."""
+    if not header:
+        return None
+    scheme, _, encoded = header.partition(" ")
+    if scheme.lower() != "basic" or not encoded.strip():
+        return None
+    try:
+        decoded = base64.b64decode(encoded.strip(), validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):  # binascii.Error is a ValueError
+        return None
+    username, sep, password = decoded.partition(":")
+    if not sep or not username or not password:
+        return None
+    return username, password
 
 
 async def resolve_ingest_sensor_id(
@@ -55,134 +76,48 @@ async def resolve_ingest_sensor_id(
         )
     )
     return result.scalar_one_or_none()
-@router.post("/webhook")
-async def receive_vs125_data(request: Request):
-    """Receive VS125 readings using an individual sensor token."""
 
-    auth_header = request.headers.get("Authorization", "")
-    provided_token = (
-        auth_header[7:].strip()
-        if auth_header.lower().startswith("bearer ")
-        else ""
-    )
 
-    if not provided_token:
-        raise HTTPException(
-            status_code=401,
-            detail="Missing sensor credentials",
-        )
+async def authenticate_device(db: AsyncSession, serial_number: str, password: str):
+    """Authenticate a physical VS125 by HTTP Basic credentials.
 
-    try:
-        data = await request.json()
-    except Exception as exc:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid JSON payload",
-        ) from exc
-
-    if not isinstance(data, dict):
-        raise HTTPException(
-            status_code=422,
-            detail="JSON body must be an object",
-        )
-
-    try:
-        payload = validate_reading_payload(data)
-    except ValidationError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "message": "Invalid VS125 payload",
-                "errors": exc.errors(),
-            },
-        ) from exc
-
-    async with AsyncSessionLocal() as db:
-        sensor_id = await resolve_ingest_sensor_id(
-            db, provided_token
-        )
-
-        if sensor_id is None:
-            raise HTTPException(
-                status_code=401,
-                detail="Invalid or revoked sensor credentials",
+    The serial number selects the sensor; the password must match one of that
+    sensor's own non-revoked credentials. Returns the sensor row (id,
+    serial_number, is_enabled, store_active, organization_active) or None.
+    Active status is NOT checked here so the caller can answer 403, not 401.
+    """
+    candidate = hash_ingest_token(password)  # hash first: same work for unknown serials
+    sensor = (
+        await db.execute(
+            select(
+                Sensor.id,
+                Sensor.serial_number,
+                Sensor.is_enabled,
+                Store.is_active.label("store_active"),
+                Organization.is_active.label("organization_active"),
             )
-
-        result = await db.execute(
-            select(Sensor.id)
             .join(Store, Store.id == Sensor.store_id)
-            .join(
-                Organization,
-                Organization.id == Store.organization_id,
-            )
-            .where(
-                Sensor.id == sensor_id,
-                Sensor.is_enabled.is_(True),
-                Store.is_active.is_(True),
-                Organization.is_active.is_(True),
+            .join(Organization, Organization.id == Store.organization_id)
+            .where(Sensor.serial_number == serial_number)
+        )
+    ).one_or_none()
+    if sensor is None:
+        return None
+
+    active_hashes = (
+        await db.execute(
+            select(SensorIngestCredential.token_hash).where(
+                SensorIngestCredential.sensor_id == sensor.id,
+                SensorIngestCredential.revoked_at.is_(None),
             )
         )
+    ).scalars().all()
+    # Compare against every active credential without stopping early.
+    matched = False
+    for stored in active_hashes:
+        matched |= secrets.compare_digest(stored.encode("ascii"), candidate.encode("ascii"))
+    return sensor if matched else None
 
-        if result.scalar_one_or_none() is None:
-            raise HTTPException(
-                status_code=403,
-                detail="Sensor, store, or organization is disabled",
-            )
-
-        if not payload.line_periodic_total_data:
-            return {
-                "code": 0,
-                "message": "ok",
-                "readings_saved": 0,
-            }
-
-        received_at = datetime.now(timezone.utc)
-
-        rows = [
-            SensorLineReading(
-                sensor_id=sensor_id,
-                line_id=line.line,
-                line_name=line.line_name,
-                line_uuid=line.line_uuid,
-                individuals_in=line.in_count,
-                individuals_out=line.out_count,
-                male_in=line.male_in,
-                male_out=line.male_out,
-                female_in=line.female_in,
-                female_out=line.female_out,
-                group_in=line.group_in,
-                group_out=line.group_out,
-                age_dist=line.age_dist,
-                recorded_at=received_at,
-                received_at=received_at,
-            )
-            for line in payload.line_periodic_total_data
-        ]
-
-        try:
-            db.add_all(rows)
-            await db.commit()
-        except Exception as exc:
-            await db.rollback()
-            logger.exception(
-                "Failed to store VS125 webhook readings"
-            )
-            raise HTTPException(
-                status_code=500,
-                detail="Could not store VS125 readings",
-            ) from exc
-
-    logger.info(
-        "Stored %d reading(s) for sensor_id=%d",
-        len(rows),
-        sensor_id,
-    )
-
-    return {
-        "code": 0,
-        "message": "ok",
-        "readings_saved": len(rows),
-    }
 
 class LineReading(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
@@ -287,10 +222,10 @@ async def sync_device_information(
 
     updated_at = datetime.now(timezone.utc)
 
-    # Store identity/network/firmware fields in the sensors table.
+    # Store network/firmware fields in the sensors table. serial_number is the
+    # registered identity used for device authentication, so it is never
+    # overwritten from a reported device_sn.
     sensor_updates = {}
-    if "device_sn" in values:
-        sensor_updates["serial_number"] = values["device_sn"]
     if "ip_address" in values:
         sensor_updates["ip_address"] = values["ip_address"]
     if "firmware_version" in values:
@@ -481,13 +416,6 @@ async def ingest_region_report(db: AsyncSession, sensor_id: int, data: dict[str,
     result = await db.execute(stmt)
     return result.rowcount or 0
     
-def constant_time_token_matches(provided: str, expected: str | None) -> bool:
-    return bool(
-        expected
-        and secrets.compare_digest(provided, expected)
-    )
-
-
 def _report_datetime(value: Any, field_name: str, fallback: datetime) -> datetime:
     """Parse Milesight ISO-8601 timestamps, preserving their UTC offset."""
     if value is None:

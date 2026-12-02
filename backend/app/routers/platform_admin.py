@@ -8,6 +8,7 @@ from app.schemas import *
 from app.database import AsyncSessionLocal
 from app.models import *
 from app.routers.sensors import compute_effective_status
+from app.services.vs125_service import generate_ingest_token, hash_ingest_token
 from app.auth.auth import (
     SECRET_KEY,
     ALGORITHM,
@@ -609,23 +610,19 @@ async def create_sensor(
             )
 
         existing = await db.execute(
-            select(Sensor).where(
-                Sensor.milesight_device_id == data.milesight_device_id
-            )
+            select(Sensor.id).where(Sensor.serial_number == data.serial_number)
         )
 
-        if existing.scalar_one_or_none():
+        if existing.first() is not None:
             raise HTTPException(
                 status_code=409,
-                detail="This Milesight device is already registered",
+                detail="A sensor with this serial number is already registered",
             )
 
         sensor = Sensor(
             store_id=store.id,
-            device_id=data.milesight_device_id,
             name=data.name,
             status="offline",
-            milesight_device_id=data.milesight_device_id,
             serial_number=data.serial_number,
             model=data.model,
             firmware_version=data.firmware_version,
@@ -636,14 +633,10 @@ async def create_sensor(
         db.add(sensor)
         await db.flush()
 
-        raw_token = secrets.token_urlsafe(32)
-        token_hash = hashlib.sha256(
-            raw_token.encode("utf-8")
-        ).hexdigest()
-
+        raw_token = generate_ingest_token()
         credential = SensorIngestCredential(
             sensor_id=sensor.id,
-            token_hash=token_hash,
+            token_hash=hash_ingest_token(raw_token),
         )
 
         db.add(credential)
@@ -662,7 +655,14 @@ async def create_sensor(
                 "is_enabled": sensor.is_enabled,
             },
             "ingest_token": raw_token,
-            "token_note": "Save this token securely. It is shown only during registration.",
+            "device_basic_auth": {
+                "username": sensor.serial_number,
+                "password": raw_token,
+            },
+            "token_note": (
+                "Enter these as the VS125 HTTP push username/password (HTTPS URL only). "
+                "They are shown only once."
+            ),
         }
 
 @router.get("/stores/{store_id}/sensors")

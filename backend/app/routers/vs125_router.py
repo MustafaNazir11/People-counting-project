@@ -1,9 +1,7 @@
 from datetime import date, datetime, time, timedelta, timezone
 import json
 import logging
-import os
 import secrets
-import base64
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy import select, desc, update, func, cast, Numeric
 from sqlalchemy.exc import SQLAlchemyError
@@ -18,7 +16,9 @@ from app.models import (
 from app.auth.dependencies import get_current_user
 from app.services.vs125_service import (
     SensorPayload,
+    authenticate_device,
     ingest_readings,
+    parse_basic_auth,
     resolve_ingest_sensor_id,
     ingest_device_report,
     ingest_region_report
@@ -116,18 +116,24 @@ async def ingest_vs125(
 
 
 
+def _same_secret(provided: str, expected: str) -> bool:
+    # compare_digest on str rejects non-ASCII input, so compare UTF-8 bytes.
+    return secrets.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
+
 @router.post("/device-webhook")
-async def vs125_device_webhook(request: Request):
-    """Receive actual VS125 HTTP reports (Basic authentication)."""
+async def vs125_device_webhook(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Receive actual VS125 HTTP reports.
 
-    expected_username = os.getenv("VS125_TEST_USERNAME", "")
-    expected_password = os.getenv("VS125_TEST_PASSWORD", "")
-    if not expected_username or not expected_password:
-        raise HTTPException(
-            status_code=503,
-            detail="VS125 credentials are not configured",
-        )
-
+    Authentication is per sensor, via HTTP Basic:
+      username = the sensor's registered serial number
+      password = one of that sensor's non-revoked credentials (stored only as
+                 a SHA-256 hash in sensor_ingest_credentials)
+    Nothing in the payload can select a different sensor.
+    """
     authorization = request.headers.get("Authorization", "")
     if not authorization.startswith("Basic "):
         raise HTTPException(
@@ -135,27 +141,34 @@ async def vs125_device_webhook(request: Request):
             detail="Basic authentication required",
             headers={"WWW-Authenticate": "Basic"},
         )
+    # Same response for malformed header, unknown serial and wrong password.
+    invalid_credentials = HTTPException(
+        status_code=401,
+        detail="Invalid credentials",
+        headers={"WWW-Authenticate": "Basic"},
+    )
+    credentials = parse_basic_auth(authorization)
+    if credentials is None:
+        raise invalid_credentials
+    serial_number, password = credentials
+
     try:
-        decoded = base64.b64decode(
-            authorization.split(" ", 1)[1],
-            validate=True,
-        ).decode("utf-8")
-
-        username, password = decoded.split(":", 1)
-
-    except (ValueError, UnicodeDecodeError) as exc:
+        sensor = await authenticate_device(db, serial_number, password)
+    except SQLAlchemyError as exc:
+        logger.error("Sensor credential lookup failed (%s)", type(exc).__name__)
         raise HTTPException(
-            status_code=401,
-            detail="Invalid credentials",
+            status_code=503,
+            detail="Sensor credential storage is unavailable.",
         ) from exc
 
-    if not (
-        secrets.compare_digest(username, expected_username)
-        and secrets.compare_digest(password, expected_password)
-    ):
+    if sensor is None:
+        raise invalid_credentials
+    sensor_id = sensor.id
+
+    if not (sensor.is_enabled and sensor.store_active and sensor.organization_active):
         raise HTTPException(
-            status_code=401,
-            detail="Invalid credentials",
+            status_code=403,
+            detail="Sensor, store, or organization is inactive or unavailable",
         )
 
     try:
@@ -177,144 +190,126 @@ async def vs125_device_webhook(request: Request):
             "status": "ok",
             "message": "test received",
             "periodic_records_saved": 0,
-            
-        }
 
-    try:
-        sensor_id = int(os.getenv("VS125_SENSOR_ID", "").strip())
-        if sensor_id <= 0:
-            raise ValueError
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="Invalid VS125_SENSOR_ID",
-        ) from exc
+        }
 
     device = data.get("device_info")
     if device is not None and not isinstance(device, dict):
         raise HTTPException(status_code=422, detail="device_info must be an object")
 
+    # A reported serial must match the registered one; it is never written back.
+    if isinstance(device, dict) and device.get("device_sn") is not None:
+        reported_sn = device["device_sn"]
+        if not isinstance(reported_sn, str) or not _same_secret(
+            reported_sn.strip(), sensor.serial_number
+        ):
+            logger.warning(
+                "VS125 report rejected: device_sn does not match sensor_id=%s",
+                sensor_id,
+            )
+            raise HTTPException(
+                status_code=403,
+                detail="Device serial number does not match the registered sensor",
+            )
+
     config_keys = {"lineInfo", "regionInfo", "gazeDetect", "detectExclusion"}
     is_config = any(key in data for key in config_keys)
 
     try:
-        async with AsyncSessionLocal() as db:
-            # Keep the existing sensor -> store -> organization activation check.
-            result = await db.execute(
-                select(Sensor.id)
-                .join(Store, Store.id == Sensor.store_id)
-                .join(Organization, Organization.id == Store.organization_id)
-                .where(
-                    Sensor.id == sensor_id,
-                    Sensor.is_enabled.is_(True),
-                    Store.is_active.is_(True),
-                    Organization.is_active.is_(True),
-                )
-            )
-            if result.scalar_one_or_none() is None:
-                raise HTTPException(
-                    status_code=403,
-                    detail="Sensor, store, or organization is inactive or unavailable",
-                )
+        now = datetime.now(timezone.utc)
+        device_saved = False
+        config_saved = False
 
-            now = datetime.now(timezone.utc)
-            device_saved = False
-            config_saved = False
-
-            if isinstance(device, dict):
-                field_map = {
-                    "device_name": "device_name",
-                    "device_mac": "device_mac",
-                    "wlan_mac": "device_wlan_mac",
-                    "hardware_version": "hardware_version",
-                    "tsl_version": "tsl_version",
-                    "cus_site_id": "cus_site_id",
-                    "cus_device_id": "cus_device_id",
-                    "running_time": "running_time",
-                    "cpu": "cpu",
-                    "ram": "ram",
-                    "storage": "storage",
-                    "device_tilt_pitch_roll": "device_tilt_pitch_roll",
-                }
-                values = {"sensor_id": sensor_id, "updated_at": now}
-                for source_key, target in field_map.items():
-                    value = device.get(source_key)
-                    if value is None:
-                        continue
-                    if target == "running_time":
-                        if (
-                            isinstance(value, int)
-                            and not isinstance(value, bool)
-                            and value >= 0
-                        ):
-                            values[target] = value
-                    elif target in {
-                        "cpu", "ram", "storage", "device_tilt_pitch_roll"
-                    }:
-                        if isinstance(value, (dict, list)):
-                            values[target] = value
-                    elif isinstance(value, str):
+        if isinstance(device, dict):
+            field_map = {
+                "device_name": "device_name",
+                "device_mac": "device_mac",
+                "wlan_mac": "device_wlan_mac",
+                "hardware_version": "hardware_version",
+                "tsl_version": "tsl_version",
+                "cus_site_id": "cus_site_id",
+                "cus_device_id": "cus_device_id",
+                "running_time": "running_time",
+                "cpu": "cpu",
+                "ram": "ram",
+                "storage": "storage",
+                "device_tilt_pitch_roll": "device_tilt_pitch_roll",
+            }
+            values = {"sensor_id": sensor_id, "updated_at": now}
+            for source_key, target in field_map.items():
+                value = device.get(source_key)
+                if value is None:
+                    continue
+                if target == "running_time":
+                    if (
+                        isinstance(value, int)
+                        and not isinstance(value, bool)
+                        and value >= 0
+                    ):
                         values[target] = value
+                elif target in {
+                    "cpu", "ram", "storage", "device_tilt_pitch_roll"
+                }:
+                    if isinstance(value, (dict, list)):
+                        values[target] = value
+                elif isinstance(value, str):
+                    values[target] = value
 
-                if len(values) > 2:
-                    statement = pg_insert(SensorDeviceInfo).values(**values)
-                    statement = statement.on_conflict_do_update(
-                        index_elements=[SensorDeviceInfo.sensor_id],
-                        set_={
-                            key: value
-                            for key, value in values.items()
-                            if key != "sensor_id"
-                        },
-                    )
-                    await db.execute(statement)
-                    device_saved = True
-
-            # time_info is report timing metadata, not sensor configuration.
-            if is_config:
-                statement = pg_insert(SensorConfiguration).values(
-                    sensor_id=sensor_id,
-                    configuration={
-                        key: data[key] for key in config_keys if key in data
-                    },
-                    fetched_at=now,
-                )
+            if len(values) > 2:
+                statement = pg_insert(SensorDeviceInfo).values(**values)
                 statement = statement.on_conflict_do_update(
-                    index_elements=[SensorConfiguration.sensor_id],
+                    index_elements=[SensorDeviceInfo.sensor_id],
                     set_={
-                        "configuration": {
-                            key: data[key] for key in config_keys if key in data
-                        },
-                        "fetched_at": now,
+                        key: value
+                        for key, value in values.items()
+                        if key != "sensor_id"
                     },
                 )
                 await db.execute(statement)
-                config_saved = True
+                device_saved = True
 
-            counts = await ingest_device_report(db, sensor_id, data)
-            region_saved = await ingest_region_report(db, sensor_id, data)
-
-            # Mark the sensor online and refresh its last-seen metadata.
-            sensor_updates = {
-                "status": "online",
-                "last_seen_at": now,
-            }
-            if isinstance(device, dict):
-                if isinstance(device.get("device_sn"), str):
-                    sensor_updates["serial_number"] = device["device_sn"]
-                if isinstance(device.get("ip_address"), str):
-                    sensor_updates["ip_address"] = device["ip_address"]
-                if isinstance(device.get("firmware_version"), str):
-                    sensor_updates["firmware_version"] = device["firmware_version"]
-
-            await db.execute(
-                update(Sensor)
-                .where(Sensor.id == sensor_id)
-                .values(**sensor_updates)
+        # time_info is report timing metadata, not sensor configuration.
+        if is_config:
+            statement = pg_insert(SensorConfiguration).values(
+                sensor_id=sensor_id,
+                configuration={
+                    key: data[key] for key in config_keys if key in data
+                },
+                fetched_at=now,
             )
-            await db.commit()
+            statement = statement.on_conflict_do_update(
+                index_elements=[SensorConfiguration.sensor_id],
+                set_={
+                    "configuration": {
+                        key: data[key] for key in config_keys if key in data
+                    },
+                    "fetched_at": now,
+                },
+            )
+            await db.execute(statement)
+            config_saved = True
 
-    except HTTPException:
-        raise
+        counts = await ingest_device_report(db, sensor_id, data)
+        region_saved = await ingest_region_report(db, sensor_id, data)
+
+        # Mark the sensor online and refresh its last-seen metadata.
+        sensor_updates = {
+            "status": "online",
+            "last_seen_at": now,
+        }
+        if isinstance(device, dict):
+            if isinstance(device.get("ip_address"), str):
+                sensor_updates["ip_address"] = device["ip_address"]
+            if isinstance(device.get("firmware_version"), str):
+                sensor_updates["firmware_version"] = device["firmware_version"]
+
+        await db.execute(
+            update(Sensor)
+            .where(Sensor.id == sensor_id)
+            .values(**sensor_updates)
+        )
+        await db.commit()
+
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except SQLAlchemyError as exc:

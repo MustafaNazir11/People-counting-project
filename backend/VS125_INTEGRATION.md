@@ -60,17 +60,52 @@ python backend\manage_sensor_ingest_credentials.py revoke --sensor-id 123
 python backend\manage_sensor_ingest_credentials.py revoke --sensor-id 123 --credential-id 456
 ```
 
-The physical VS125's ability to send distinct webhook credentials is not
-verified by repository evidence or the vendor contract currently available.
-Use a trusted gateway as the security boundary unless the hardware's supported
-authentication options are confirmed. The gateway must bind its authenticated
-device/source to the corresponding sensor credential; it must not forward a
-client-selected sensor ID as authority.
-
 The previous shared `SENSOR_INGEST_TOKEN` / `VS125_INGEST_TOKEN` path is no
-longer accepted by the mounted endpoint. The old `/vs125/webhook` handler is
-not mounted in `app.main` and must not be enabled; it uses a single
-environment token and a global sensor mapping.
+longer accepted. The unmounted `/vs125/webhook` handler has been removed.
+
+## Physical device webhook (`POST /sensors/vs125/device-webhook`)
+
+Milesight VS125 devices push reports with HTTP Basic authentication. Each
+sensor has its own credentials, stored in PostgreSQL:
+
+- **Username:** the sensor's registered `sensors.serial_number`.
+- **Password:** a 49-character token (`vs125_` + `secrets.token_urlsafe(32)`)
+  whose SHA-256 hash is stored in `sensor_ingest_credentials.token_hash`.
+
+The serial number selects the sensor; the password must match one of that
+sensor's non-revoked credentials (constant-time comparison). Unknown serial,
+wrong password, revoked credential or another sensor's credential all return
+HTTP 401. The sensor, its store and its organization must be active (HTTP 403
+otherwise). If the payload contains `device_info.device_sn`, it must equal the
+registered serial (HTTP 403 otherwise); the registered serial is never
+overwritten from the payload. `{"event": "test"}` (the device's Test button)
+also requires valid credentials. `VS125_TEST_USERNAME`, `VS125_TEST_PASSWORD`
+and `VS125_SENSOR_ID` are no longer read; they can be removed from `.env`
+once the device has been verified on the new credentials.
+
+Transport: HTTPS terminates at CloudFront, which reaches the EC2 origin over
+HTTP, so the application does not check the request scheme. Configure the
+device with the CloudFront `https://` URL. Credentials, `Authorization`
+headers and tokens are never logged.
+
+### Credential lifecycle
+
+Run from `backend/` on the server (uses the backend's `DATABASE_URL`):
+
+```bash
+python manage_sensor_ingest_credentials.py list   --sensor-id 123   # ids/dates only
+python manage_sensor_ingest_credentials.py create --sensor-id 123   # add; existing stay active
+python manage_sensor_ingest_credentials.py rotate --sensor-id 123   # add; lists old ones to revoke
+python manage_sensor_ingest_credentials.py revoke --sensor-id 123 --credential-id 456
+python manage_sensor_ingest_credentials.py revoke --sensor-id 123 --all   # every active one
+```
+
+Creating or rotating never revokes anything; revocation is always explicit.
+Zero-downtime rotation: `rotate`, enter the new password on the device and
+press Test, then revoke the old credential id it printed. A sensor may hold
+several active credentials meanwhile; revoking one never affects another sensor.
+`POST /platform-admin/stores/{store_id}/sensors` (serial number required)
+returns the first credential as `device_basic_auth`, shown once.
 
 ## Idempotency contract
 

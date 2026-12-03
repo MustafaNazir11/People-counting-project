@@ -36,7 +36,7 @@ import {
 import SectionHeading from './SectionHeading'
 
 // ─── Pictogram silhouettes ────────────────────────────────────────────────────
-function MaleSilhouette() {
+export function MaleSilhouette() {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 -10 110 115" className="h-full w-full" aria-hidden="true">
       <path fill={MALE_COLOR} d="m59 24c5.5234 0 10 4.4766 10 10v20.75c0 1.793-1.457 3.25-3.25 3.25s-3.25-1.457-3.25-3.25v-20.75h-2.5v56.75c0 2.3477-1.9023 4.25-4.25 4.25s-4.25-1.9023-4.25-4.25v-32.75h-3v32.75c0 2.3477-1.9023 4.25-4.25 4.25s-4.25-1.9023-4.25-4.25v-56.75h-2.5v20.75c0 1.793-1.457 3.25-3.25 3.25s-3.25-1.457-3.25-3.25v-20.75c0-5.5234 4.4766-10 10-10z" />
@@ -45,7 +45,7 @@ function MaleSilhouette() {
   )
 }
 
-function FemaleSilhouette() {
+export function FemaleSilhouette() {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 -10 110 115" className="h-full w-full" aria-hidden="true">
       <path fill={FEMALE_COLOR} d="m50 10c-2.0508 0-4.0195 0.82031-5.4688 2.2695s-2.2695 3.4219-2.2695 5.4688c0 2.0508 0.82031 4.0195 2.2695 5.4688s3.4219 2.2695 5.4688 2.2695c2.0508 0 4.0195-0.82031 5.4688-2.2695s2.2695-3.4219 2.2695-5.4688c0-2.0508-0.82031-4.0195-2.2695-5.4688s-3.4219-2.2695-5.4688-2.2695zm-6.8516 19.352s-0.12109 0.03125-0.17188 0.039063h-0.070312c-0.80859 0-1.5195 0.37109-2 0.94922-0.19922 0.21094-0.37891 0.44141-0.51953 0.71094l-12.59 23.41c-0.82812 1.5391-0.26172 3.4492 1.2812 4.2812 1.5391 0.82812 3.4609 0.26172 4.2891-1.2891l10.238-19.031-0.87109 1.6289c0.10938-0.21094 0.32031-0.33984 0.53906-0.35938 0.12891-0.011718 0.26953 0.011719 0.39844 0.078125 0.33984 0.17969 0.46875 0.60156 0.28125 0.94141-2.8516 5.4102-7.6484 14.09-10.859 19.852-1.8086 3.2617-0.26953 5.8984 3.4688 5.8984h4.8984v20.328c0 1.7812 1.4414 3.2188 3.2188 3.2188 1.7812 0 3.2188-1.4297 3.2188-3.2188v-20.328h4.1797v20.328c0 1.7812 1.4297 3.2188 3.2188 3.2188s3.2188-1.4297 3.2188-3.2188v-20.328h4.9297c3.7305 0 5.2891-2.6406 3.4805-5.9102-3.1992-5.7812-7.9883-14.469-10.891-19.852-0.17969-0.33984-0.058594-0.76172 0.28125-0.94141 0.078125-0.050781 0.17188-0.070312 0.26172-0.078124 0.26172-0.019532 0.51953 0.10156 0.66016 0.33984l9.3789 17.43c0.82812 1.5391 2.7383 2.1211 4.2812 1.2891 1.5391-0.82812 2.1211-2.7383 1.2891-4.2812l-12.59-23.41c-0.12109-0.21875-0.26953-0.41016-0.42969-0.60156-0.46875-0.64062-1.2188-1.0586-2.0781-1.0586h-13.691c-0.078126 0-0.23047 0.070312-0.23047-0.011719 0-0.019531 0-0.019531-0.019531-0.019531z" />
@@ -108,7 +108,7 @@ function GenderTile({ icon: Icon, label, count, percent, color, loading, Silhoue
             {loading ? '—' : `${arNum(percent.toFixed(1))}%`}
           </p>
         </div>
-        <div className="h-20 w-10 shrink-0"><Silhouette /></div>
+        <div className="h-28 w-14 shrink-0"><Silhouette /></div>
       </div>
       <div className="h-1 w-full overflow-hidden rounded-full bg-line">
         <div className="h-full rounded-full" style={{ width: `${Math.min(100, percent)}%`, backgroundColor: color }} />
@@ -144,7 +144,7 @@ export function GenderDistribution({ totals, loading }) {
         title={t('analytics.genderDistribution')}
         description={t('analytics.genderDistributionDesc')}
       />
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <GenderTile icon={Mars}  label={t('analytics.male')}   count={maleCount}   percent={malePercent}   color={MALE_COLOR}   loading={loading} Silhouette={MaleSilhouette} />
         <GenderTile icon={Venus} label={t('analytics.female')} count={femaleCount} percent={femalePercent} color={FEMALE_COLOR} loading={loading} Silhouette={FemaleSilhouette} />
 

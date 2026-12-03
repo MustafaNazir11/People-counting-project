@@ -80,9 +80,28 @@
   .legend .hatch { background: repeating-linear-gradient(45deg, #CBD5E1 0 2px, #F8FAFC 2px 5px); border: 1px solid #E2E8F0; }
   .legend .upcoming { border: 1.2px solid #CBD5E1; background: #fff; }
   .legend .ring { border: 2px solid #0F8B8D; }
+  .howto { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; border: 1px solid #E3E8EF; border-radius: 8px; background: #F8FAFC; padding: 3px 10px; margin: 0 0 6px; font-size: 9.5px; line-height: 1.2; color: #475569; }
+  .howto-t { font-size: 9px; font-weight: 600; color: #64748B; text-transform: uppercase; letter-spacing: .04em; }
+  {% if lang == 'ar' %}.howto-t { letter-spacing: 0; }{% endif %}
+  .howto svg { flex: none; }
+  .howto b { color: #1E293B; font-weight: 600; }
+  .howto .sep { color: #CBD5E1; padding: 0 2px; }
+  .howto-c { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+  .howto .ramp { display: inline-flex; gap: 2px; padding: 0; }
+  .howto .ramp i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
   .wrow { display: grid; grid-template-columns: 130px 1fr 90px; align-items: center; gap: 12px; margin: 7px 0; font-size: 12px; }
   .wrow .wk { line-height: 1.25; } .wrow .wk b { font-weight: 600; color: #0B1F3A; }
   .wrow.head { margin: 2px 0 0; font-size: 10px; font-weight: 600; color: #64748B; }
+
+  /* Traffic distribution */
+  .dist { display: grid; grid-template-columns: 1fr 1.35fr; gap: 16px; }
+  .dist .panel { border: 1.5px solid #E3E8EF; border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; align-items: center; }
+  .dist .panel .t { font-size: 13px; font-weight: 600; color: #0B1F3A; align-self: stretch; margin-bottom: 6px; }
+  .dlegend { align-self: stretch; margin-top: 8px; font-size: 11px; }
+  .dlegend.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+  .dlegend div { display: grid; grid-template-columns: 12px 1fr auto auto; align-items: center; gap: 6px; padding: 2px 0; }
+  .dlegend b { font-weight: 700; color: #0B1F3A; } .dlegend .c { color: #64748B; min-width: 34px; text-align: end; }
+  .ins { margin: 10px 0 0; padding-inline-start: 16px; font-size: 11.5px; color: #1E293B; }
 
   /* Who */
   .stack { display: flex; height: 34px; border-radius: 10px; overflow: hidden; margin: 6px 0 10px; }
@@ -109,6 +128,16 @@
   .line-head .n { font-size: 26px; font-weight: 700; color: #0B1F3A; line-height: 1.1; }
   .line-head .m { font-size: 10.5px; color: #94A3B8; }
 
+  /* Zones */
+  .ztable { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 10px; }
+  .ztable th { font-size: 9.5px; font-weight: 600; color: #64748B; text-align: end; padding: 4px 6px; border-bottom: 1.5px solid #E3E8EF; }
+  .ztable td { text-align: end; padding: 5px 6px; border-bottom: 1px solid #F1F4F8; font-variant-numeric: tabular-nums; }
+  .ztable th:first-child, .ztable td:first-child { text-align: start; }
+  .ztable td:first-child { font-weight: 600; color: #0B1F3A; }
+  .zgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+  .zgrid .zt { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: #0B1F3A; }
+  .tile .sub2 { font-size: 10.5px; color: #64748B; }
+
   /* Empty */
   .empty { text-align: center; padding: 60px 0 40px; }
   .empty .t { font-size: 24px; font-weight: 700; color: #0B1F3A; margin-top: 14px; }
@@ -122,7 +151,7 @@
 {% set has_data = base and bm.readings > 0 %}
 {% set is_month = ' – ' not in period %}
 {% set months = heat_months(r) %}
-{% set has_when = has_data and ('hourly' in bm or 'daily' in bm or 'weekly' in bm) %}
+{% set has_when = has_data and ('hourly' in bm or 'daily' in bm or 'weekly' in bm or ('traffic_distribution' in bm and show_distribution(r))) %}
 {% set has_who = has_data and ('male' in bm or 'female_unclassified' in bm or 'exits' in bm or 'group_arrivals' in bm) %}
 
 {# ---------- reusable pieces ---------- #}
@@ -174,13 +203,14 @@
   {% endif %}
 {% endmacro %}
 
-{% macro daily_card(m, color, cell=34) %}
+{% macro daily_card(m, color, cell=48, explain=true) %}
   {% set bd = busiest_date(m) %}
   <div class="chart-card">
     <div class="chart-head"><span class="t">{{ icon('calendar', color, 18) }} {{ v.by_day }}</span>
       {% if bd %}<span class="pill accent">{{ v.busiest_day }}: {{ day_month(bd, lang) }}</span>{% endif %}</div>
     <div class="range">{{ rng }}</div>
     {% if months %}
+      {% if explain %}{{ heat_key(color, lang) }}{% endif %}
       <div class="months">{% for y, mo in months %}{{ month_grid(y, mo, r, m, lang, color, cell if months|length == 1 else (cell * 0.72)|round|int) }}{% endfor %}</div>
       {{ heat_legend(color, lang) }}
     {% else %}
@@ -298,6 +328,28 @@
         {% endfor %}
       </div>
     {% endif %}
+    {% if 'traffic_distribution' in bm and show_distribution(r) %}{% set td = bm.traffic_distribution %}
+      <div class="chart-card">
+        <div class="chart-head"><span class="t">{{ icon('calendar', BLUE, 18) }} {{ v.distribution }}</span></div>
+        <div class="range">{{ rng }} · {{ store_text(r) }} · {{ v.share_note_multi if multi else v.share_note }}</div>
+        <div class="dist">
+          <div class="panel"><div class="t">{{ v.weekday_weekend }}</div>
+            {{ donut(td.weekday_weekend, WEEKPART_COLORS, v.total if multi else v.people_in) }}
+            <div class="dlegend">{% for d in td.weekday_weekend %}
+              <div><span class="sw" style="background: {{ WEEKPART_COLORS[loop.index0] }}"></span><span>{{ DAY_NAMES[lang][d.key] }}{% if d.key == 'weekend' %} <span class="muted">({% for k in td.weekend_days %}{{ DAY_NAMES[lang][k] }}{{ '، ' if lang == 'ar' and not loop.last else (', ' if not loop.last) }}{% endfor %})</span>{% endif %}</span><b>{{ fmt_pct(d.percentage) }}</b><span class="c">{{ fmt_num(d.entries) }}</span></div>
+            {% endfor %}</div>
+          </div>
+          <div class="panel"><div class="t">{{ v.by_dow }}</div>
+            {{ donut(td.day_of_week, DAY_COLORS, v.total if multi else v.people_in) }}
+            <div class="dlegend two">{% for d in td.day_of_week %}
+              <div><span class="sw" style="background: {{ DAY_COLORS[loop.index0] }}"></span><span>{{ DAY_NAMES[lang][d.key] }}</span><b>{{ fmt_pct(d.percentage) }}</b><span class="c">{{ fmt_num(d.entries) }}</span></div>
+            {% endfor %}</div>
+          </div>
+        </div>
+        {% set lines_ins = distribution_insights(td, lang) %}
+        {% if lines_ins %}<ul class="ins">{% for s in lines_ins %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+      </div>
+    {% endif %}
     {% if multi %}<div class="foot"><span>{{ icon('info', '#94A3B8', 11) }} {{ v.total }} · {{ v.crossings_note }}</span><span>{{ v.kuwait }}</span></div>{% endif %}
   </div>
   {% endif %}
@@ -340,13 +392,92 @@
     {% if m.readings %}
       {{ tiles(m, c, compact=true) }}
       {% if 'hourly' in m %}{{ hourly_card(m, c, 160) }}{% endif %}
-      {% if 'daily' in m %}{{ daily_card(m, c, 26) }}{% endif %}
+      {% if 'daily' in m %}{{ daily_card(m, c, 36, explain=false) }}{% endif %}
       {{ gender_card(m, v.who, show_picto=false) }}
     {% else %}
       <div class="empty" style="padding:30px 0"><div class="t" style="font-size:18px">{{ v.no_visitors }}</div></div>
     {% endif %}
   </div>
   {% endfor %}
+  {% endif %}
+
+  {# ================= Zone analysis (dwell sessions & occupancy; never merged with line footfall) ================= #}
+  {% if r.zones %}
+  {% set zs = zone_summary(r) %}{% set zmulti = r.zones|length > 1 %}
+  <div class="page">
+    <h2>{{ icon('pin', '#0B1F3A', 24) }} {{ v.zones_title }}</h2>
+    <div class="range">{{ rng }} · {% for z in r.zones %}{{ z.region_name }}{{ ', ' if not loop.last }}{% endfor %}</div>
+    <div class="note" style="margin:0 0 12px">{{ icon('info', '#94A3B8', 12) }} {{ v.zone_note }}</div>
+    {% if not zs.has_data %}
+      <div class="empty" style="padding:30px 0"><div class="t" style="font-size:18px">{{ v.no_zone_data }}</div></div>
+    {% else %}
+    <div class="tiles" style="grid-template-columns: repeat(4, 1fr)">
+      <div class="tile"><span class="bolt" style="background:#E6F3F3">{{ icon('pin', TEAL, 28) }}</span>
+        <div><div class="lab">{{ v.zone_visits }}</div><div class="val lg">{{ fmt_num(zs.visits) }}</div><div class="sub2">{{ v.dwell_sessions }}{% if zmulti %} · {{ v.zones_n.format(n=r.zones|length) }}{% endif %}</div></div></div>
+      <div class="tile"><span class="bolt" style="background:#EEF3FA">{{ icon('calendar', BLUE, 26) }}</span>
+        <div><div class="lab">{{ v.avg_daily_visits }}</div><div class="val lg">{{ fmt_num(zs.avg_daily) }}</div><div class="sub2">{{ v.per_day }}</div></div></div>
+      <div class="tile"><span class="bolt" style="background:#EEF3FA">{{ icon('users', NAVY, 26) }}</span>
+        <div><div class="lab">{{ v.peak_occ }}</div>
+        {% if zs.peak %}<div class="val lg">{{ fmt_num(zs.peak.metrics.peak_occupancy) }}</div>
+          <div class="sub2">{{ v.at_once }}<br>{% if zmulti %}{{ zs.peak.region_name }} · {% endif %}<bdi>{{ short_dt(zs.peak.metrics.peak_occupancy_at, lang) }}</bdi></div>
+        {% else %}<div class="val lg na">–</div>{% endif %}</div></div>
+      <div class="tile"><span class="bolt" style="background:#EEF3FA">{{ icon('clock', BLUE, 26) }}</span>
+        <div><div class="lab">{{ v.busiest_zone_hour }}</div>
+        {% if zs.busiest_hour is not none %}<div class="val">{{ hour_range(zs.busiest_hour, lang) }}</div><div class="sub2">{{ fmt_num(zs.busiest_hour_visits) }} · {{ v.by_visits }}</div>
+        {% else %}<div class="val na">–</div>{% endif %}</div></div>
+    </div>
+
+    {% if zmulti %}
+    {% set top = r.zones | map(attribute='metrics') | map(attribute='visits') | max %}
+    <div class="card">
+      <div class="card-title">{{ icon('pin', '#0B1F3A', 18) }} {{ v.zone_compare }}</div>
+      {% for z in r.zones %}{% set zm = z.metrics %}
+      <div class="lrow">
+        <span class="lname"><span class="sw" style="background: {{ zone_color(loop.index0) }}"></span>{{ z.region_name }}{% if zm.visits == top and top > 0 %}{{ icon('trophy', '#C9A227', 20) }}{% endif %}</span>
+        <div class="track"><i style="width: {{ (100 * zm.visits / top)|round(2) if top else 0 }}%; background: {{ zone_color(loop.index0) }}"></i></div>
+        <span class="lval">{{ fmt_num(zm.visits) }}</span>
+      </div>
+      {% endfor %}
+      <table class="ztable">
+        <tr><th>{{ v.zone }}</th><th>{{ v.zone_visits }}</th><th>{{ v.share }}</th><th>{{ v.avg_daily_visits }}</th><th>{{ v.peak_occ }}</th><th>{{ v.peak_at }}</th><th>{{ v.avg_dwell }}</th></tr>
+        {% for z in r.zones %}{% set zm = z.metrics %}
+        <tr><td><span class="sw" style="background: {{ zone_color(loop.index0) }}; margin-inline-end:6px; vertical-align:-1px"></span>{{ z.region_name }}</td>
+          <td>{{ fmt_num(zm.visits) }}</td><td>{{ fmt_pct((100 * zm.visits / zs.visits)|round(1)) if zs.visits else '–' }}</td>
+          <td>{{ fmt_num(zm.avg_daily_visits) }}</td><td>{{ fmt_num(zm.peak_occupancy) }}</td>
+          <td><bdi>{{ short_dt(zm.peak_occupancy_at, lang) }}</bdi></td><td>{{ fmt_dur(zm.avg_dwell_s, lang) }}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+    {% endif %}
+
+    {% set hchart = zone_hour_grid(r, lang) if zmulti else zone_hour_bars(zs.hourly, lang, TEAL) %}
+    {% if hchart %}
+    <div class="chart-card">
+      <div class="chart-head"><span class="t">{{ icon('clock', TEAL, 18) }} {{ v.zone_hourly }}</span>
+        {% if zs.busiest_hour is not none %}<span class="pill accent">{{ v.busiest_zone_hour }}: {{ hour_range(zs.busiest_hour, lang) }}</span>{% endif %}</div>
+      <div class="range">{{ v.zone_hourly_sub }}</div>
+      {{ hchart }}
+    </div>
+    {% endif %}
+
+    <div class="chart-card">
+      <div class="chart-head"><span class="t">{{ icon('calendar', TEAL, 18) }} {{ v.zone_daily }}</span></div>
+      {{ zone_day_bars(zs.daily, zs.days, lang, TEAL) }}
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-head"><span class="t">{{ icon('users', NAVY, 18) }} {{ v.occ_trend }}</span></div>
+      <div class="range">{{ v.occ_trend_sub }}</div>
+      <div class="{{ 'zgrid' if zmulti }}">
+        {% for z in r.zones %}
+        <div>{% if zmulti %}<div class="zt"><span class="sw" style="background: {{ zone_color(loop.index0) }}"></span>{{ z.region_name }}</div>{% endif %}
+          {{ zone_day_bars(visible_days(r, z.metrics) | map(attribute='peak_occupancy') | list, zs.days, lang, zone_color(loop.index0), 150, 340 if zmulti else 680, 4) }}</div>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="foot"><span>{{ icon('info', '#94A3B8', 11) }} {{ v.avg_occ_na }}</span><span>{{ v.kuwait }}</span></div>
+    {% endif %}
+  </div>
   {% endif %}
 </div>
 </body>

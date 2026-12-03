@@ -4,8 +4,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal
-from app.models import Store, UserStoreAccess
+from app.models import Store
 from app.auth.dependencies import get_current_user
+# Same rule as reports and readings: org_admin sees every active store in the org.
+from app.services.report_analytics import _store_access
 
 router = APIRouter()
 
@@ -21,12 +23,7 @@ async def get_stores(
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
-        select(Store)
-        .join(
-            UserStoreAccess,
-            UserStoreAccess.store_id == Store.id,
-        )
-        .where(UserStoreAccess.user_id == current_user["id"])
+        select(Store).where(*_store_access(current_user)).order_by(Store.name)
     )
 
     stores = result.scalars().all()

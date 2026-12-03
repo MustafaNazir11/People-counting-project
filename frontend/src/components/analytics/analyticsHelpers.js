@@ -1,4 +1,5 @@
 import { arNum } from '../../utils/arNum'
+import i18n from '../../i18n'
 
 // ─── Chart colours (semantic; mirror the tokens in index.css) ───────────────
 export const ENTRY_COLOR = '#17263C'    // navy
@@ -11,6 +12,10 @@ export const PEAK_COLOR = '#C6A15B'     // busiest / largest value
 export const COMPARE_COLOR = '#AEB9C9'  // previous period
 // Neutral bars/slices; the largest one is drawn in PEAK_COLOR instead
 export const NEUTRAL_FILL = '#C9D3E2'
+// Traffic distribution, keyed like the backend's DAY_KEYS (Monday first). Mirror DAY_COLORS / WEEKPART_COLORS
+// in backend pdf_service.py so a weekday has the same colour on the Analytics page and in the PDF.
+export const DAY_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2']
+export const WEEKPART_COLORS = ['#17263C', '#C6A15B'] // weekdays, weekend
 
 // Shared chart axis styling
 export const axisTick = { fill: '#788394', fontSize: 11 }
@@ -34,17 +39,20 @@ export const tooltipStyle = {
   fontFamily: 'var(--font-sans)',
 }
 
+// Presets count in Kuwait days even when the browser is in another timezone (e.g. India, 2.5 h ahead).
+const kuwaitToday = () => new Date(`${kuwaitDateKey(new Date())}T00:00:00`)
+
 export const PRESETS = [
   {
     label: 'Today',
     labelKey: 'analytics.presets.today',
-    range: () => { const d = inputDate(new Date()); return { startDate: d, endDate: d } },
+    range: () => { const d = inputDate(kuwaitToday()); return { startDate: d, endDate: d } },
   },
   {
     label: 'Yesterday',
     labelKey: 'analytics.presets.yesterday',
     range: () => {
-      const y = new Date(); y.setDate(y.getDate() - 1)
+      const y = kuwaitToday(); y.setDate(y.getDate() - 1)
       const d = inputDate(y); return { startDate: d, endDate: d }
     },
   },
@@ -52,7 +60,7 @@ export const PRESETS = [
     label: 'Last 7 days',
     labelKey: 'analytics.presets.last7days',
     range: () => {
-      const end = new Date(); const start = new Date(end)
+      const end = kuwaitToday(); const start = new Date(end)
       start.setDate(start.getDate() - 6)
       return { startDate: inputDate(start), endDate: inputDate(end) }
     },
@@ -61,7 +69,7 @@ export const PRESETS = [
     label: 'Last 30 days',
     labelKey: 'analytics.presets.last30days',
     range: () => {
-      const end = new Date(); const start = new Date(end)
+      const end = kuwaitToday(); const start = new Date(end)
       start.setDate(start.getDate() - 29)
       return { startDate: inputDate(start), endDate: inputDate(end) }
     },
@@ -70,7 +78,7 @@ export const PRESETS = [
     label: 'This month',
     labelKey: 'analytics.presets.thisMonth',
     range: () => {
-      const end = new Date()
+      const end = kuwaitToday()
       return {
         startDate: inputDate(new Date(end.getFullYear(), end.getMonth(), 1)),
         endDate: inputDate(end),
@@ -88,11 +96,9 @@ export function inputDate(date) {
   return `${y}-${m}-${d}`
 }
 
+// Opens on today after every login (range state is not persisted).
 export function defaultRange() {
-  const end = new Date()
-  const start = new Date(end)
-  start.setDate(start.getDate() - 13)
-  return { startDate: inputDate(start), endDate: inputDate(end) }
+  return PRESETS[0].range()
 }
 
 export function dateLabel(value) {
@@ -107,9 +113,15 @@ export function timestampOf(row) {
   return row.recorded_at || row.received_at || row.timestamp || null
 }
 
+// en-CA formats as YYYY-MM-DD; the zone matches the backend's REPORT_TIMEZONE.
+const kuwaitDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuwait' })
+
+export const kuwaitDateKey = (date) => kuwaitDate.format(date)
+
+// Kuwait calendar day of a reading (timestamps arrive in UTC).
 export function dateKeyOf(row) {
   const ts = timestampOf(row)
-  return ts ? ts.slice(0, 10) : null
+  return ts ? kuwaitDateKey(new Date(ts)) : null
 }
 
 export function getPreviousRange({ startDate, endDate }) {
@@ -125,6 +137,13 @@ export function getPreviousRange({ startDate, endDate }) {
 
 export function lineKey(row) {
   return `${row.sensor_id}:${row.line_id}:${row.line_name || ''}`
+}
+
+// "1 Nov 2026" (Arabic digits in Arabic) for a YYYY-MM-DD day.
+export function formatDateShort(isoStr) {
+  if (!isoStr) return ''
+  const [y, m, d] = isoStr.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString(i18n.language === 'ar' ? 'ar-EG' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 export function formatUpdatedAt(value) {

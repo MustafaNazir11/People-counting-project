@@ -1,9 +1,19 @@
-import { AlertCircle, ArrowDownRight, ArrowUpRight, Baby, Mars, Users, Venus } from 'lucide-react'
+import { AlertCircle, ArrowDownRight, ArrowUpRight, Baby, LogIn, LogOut, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { arNum } from '../../utils/arNum'
-import { formatUpdatedAt } from './analyticsHelpers'
+import { ENTRY_COLOR, EXIT_COLOR, dateLabel, formatUpdatedAt } from './analyticsHelpers'
+import { FemaleSilhouette, MaleSilhouette } from './DemographicsCharts'
 
-function Trend({ value }) {
+// Gender Distribution's figures, in Metric's 16px slot; drawn at 28px (-m-1.5 keeps value alignment).
+function MaleIcon({ className }) {
+  return <span className={`-m-1.5 h-7 w-7 ${className}`}><MaleSilhouette /></span>
+}
+
+function FemaleIcon({ className }) {
+  return <span className={`-m-1.5 h-7 w-7 ${className}`}><FemaleSilhouette /></span>
+}
+
+function Trend({ value, period }) {
   const { t } = useTranslation()
   if (value === undefined) return <p className="mb-6 mt-2 h-5 text-sm text-faint">—</p>
   const positive = value >= 0
@@ -14,7 +24,7 @@ function Trend({ value }) {
         <Icon size={14} strokeWidth={1.5} aria-hidden="true" />
         <bdi dir="ltr">{arNum(Math.abs(value))}%</bdi>
       </span>
-      {t('analytics.vsPrevious')}
+      {t('analytics.vsPrevious', { period })}
     </p>
   )
 }
@@ -33,21 +43,25 @@ function Metric({ icon: Icon, label, value, loading }) {
   )
 }
 
-function CardHeader({ label, icon: Icon, live = false }) {
+function CardHeader({ label, icon: Icon, live = false, color }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <h3 className="flex items-center gap-2 text-sm font-medium text-body">
         {live && <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />}
         {label}
       </h3>
-      <Icon size={16} strokeWidth={1.5} className="text-faint rtl:-scale-x-100" aria-hidden="true" />
+      {color
+        ? <span className="flex h-10 w-10 items-center justify-center rounded-full" style={{ backgroundColor: `${color}14`, color }}>
+            <Icon size={22} strokeWidth={1.75} className="rtl:-scale-x-100" aria-hidden="true" />
+          </span>
+        : <Icon size={16} strokeWidth={1.5} className="text-faint rtl:-scale-x-100" aria-hidden="true" />}
     </div>
   )
 }
 
 const figure = 'mt-4 text-5xl font-medium leading-none tracking-[-1px] text-ink tabular-nums'
 
-export default function TrafficCards({ loading, totals, previousTotals, occupancyLoading, occupancyError, occupancy, occupancyUpdatedAt }) {
+export default function TrafficCards({ loading, totals, previousTotals, previousRange, occupancyLoading, occupancyError, occupancy, occupancyUpdatedAt }) {
   const { t } = useTranslation()
   const growthIn = previousTotals.totalIn
     ? Math.round(((totals.totalIn - previousTotals.totalIn) / previousTotals.totalIn) * 100)
@@ -55,6 +69,8 @@ export default function TrafficCards({ loading, totals, previousTotals, occupanc
   const growthOut = previousTotals.totalOut
     ? Math.round(((totals.totalOut - previousTotals.totalOut) / previousTotals.totalOut) * 100)
     : undefined
+  const { startDate, endDate } = previousRange
+  const period = startDate === endDate ? dateLabel(startDate) : `${dateLabel(startDate)} – ${dateLabel(endDate)}`
   const shown = (value) => loading ? '—' : arNum(value)
 
   // Errors show in the alert above the figure, so the figure itself stays a dash
@@ -68,8 +84,8 @@ export default function TrafficCards({ loading, totals, previousTotals, occupanc
   const liveCard = '!border-gold !bg-ivory'
   const breakdown = (male, female, children) => (
     <div className="mt-auto grid grid-cols-3 gap-4 border-t border-line pt-4">
-      <Metric icon={Mars}  label={t('analytics.male')}     value={male}     loading={loading} />
-      <Metric icon={Venus} label={t('analytics.female')}   value={female}   loading={loading} />
+      <Metric icon={MaleIcon} label={t('analytics.male')}     value={male}     loading={loading} />
+      <Metric icon={FemaleIcon} label={t('analytics.female')}   value={female}   loading={loading} />
       <Metric icon={Baby}  label={t('analytics.children')} value={children} loading={loading} />
     </div>
   )
@@ -87,16 +103,16 @@ export default function TrafficCards({ loading, totals, previousTotals, occupanc
 
       <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-[5fr_5fr_4fr_4fr]">
         <article className={cardClass}>
-          <CardHeader label={t('analytics.cardIn')} icon={ArrowDownRight} />
+          <CardHeader label={t('analytics.cardIn')} icon={LogIn} color={ENTRY_COLOR} />
           <p className={figure}>{shown(totals.totalIn)}</p>
-          <Trend value={growthIn} />
+          <Trend value={growthIn} period={period} />
           {breakdown(totals.maleIn, totals.femaleIn, totals.childrenIn)}
         </article>
 
         <article className={cardClass}>
-          <CardHeader label={t('analytics.cardOut')} icon={ArrowUpRight} />
+          <CardHeader label={t('analytics.cardOut')} icon={LogOut} color={EXIT_COLOR} />
           <p className={figure}>{shown(totals.totalOut)}</p>
-          <Trend value={growthOut} />
+          <Trend value={growthOut} period={period} />
           {breakdown(totals.maleOut, totals.femaleOut, totals.childrenOut)}
         </article>
 

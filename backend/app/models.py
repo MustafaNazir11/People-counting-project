@@ -1,16 +1,19 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     Column,
     String,
     Integer,
     ForeignKey,
+    ForeignKeyConstraint,
     DateTime,
     BigInteger,
     Index,
     JSON,
     Boolean,
     UniqueConstraint,
+    CheckConstraint,
+    Date,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -188,7 +191,12 @@ class Sensor(Base):
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now
-    )  
+    )
+
+    # Target of the credentials' (sensor_id, serial_number) foreign key.
+    __table_args__ = (
+        UniqueConstraint("id", "serial_number", name="uq_sensors_id_serial_number"),
+    )
 
 
 class UserStoreAccess(Base):
@@ -215,6 +223,10 @@ class SensorIngestCredential(Base):
         nullable=False,
         index=True,
     )
+    # The device's Basic-auth username; the FK below keeps it equal to the sensor's serial.
+    serial_number: Mapped[str] = mapped_column(
+        String(100), nullable=False
+    )
     token_hash: Mapped[str] = mapped_column(
         String(64), nullable=False
     )
@@ -231,6 +243,13 @@ class SensorIngestCredential(Base):
         UniqueConstraint(
             "token_hash",
             name="uq_sensor_ingest_credential_token_hash",
+        ),
+        ForeignKeyConstraint(
+            ["sensor_id", "serial_number"],
+            ["sensors.id", "sensors.serial_number"],
+            name="fk_sensor_ingest_credential_sensor_serial",
+            onupdate="CASCADE",
+            ondelete="CASCADE",
         ),
     )
 
@@ -405,3 +424,28 @@ class SensorConfiguration(Base):
 
 
 
+
+
+class ReportEvent(Base):
+    """A named date range (festival, promotion...) saved per organization for event reports."""
+    __tablename__ = "report_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "name", name="uq_report_event_org_name"),
+        CheckConstraint("end_date >= start_date", name="ck_report_event_dates"),
+    )

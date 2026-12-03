@@ -34,7 +34,9 @@ async def create_credential(db: AsyncSession, sensor_id: int) -> tuple[str, int,
     """Add a credential; existing credentials stay active. Returns (serial, id, raw token)."""
     serial = await _sensor_serial(db, sensor_id)
     token = generate_ingest_token()
-    credential = SensorIngestCredential(sensor_id=sensor_id, token_hash=hash_ingest_token(token))
+    credential = SensorIngestCredential(
+        sensor_id=sensor_id, serial_number=serial, token_hash=hash_ingest_token(token)
+    )
     db.add(credential)
     await db.flush()
     credential_id = credential.id  # read before commit expires the object

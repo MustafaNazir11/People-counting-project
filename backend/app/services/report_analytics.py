@@ -12,17 +12,25 @@ import re
 from datetime import date, datetime, time, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import Date, DateTime, cast, extract, func, literal, select, tuple_
+from sqlalchemy import Date, DateTime, Numeric, cast, extract, func, literal, select, tuple_
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Sensor, SensorLineReading as R, Store, UserStoreAccess
+from app.models import Sensor, SensorLineReading as R, SensorRegionReading as Z, Store, UserStoreAccess
 
 REPORT_TIMEZONE = os.getenv("REPORT_TIMEZONE", "Asia/Kuwait")
 if not re.fullmatch(r"[A-Za-z0-9_+\-/]+", REPORT_TIMEZONE):
     raise RuntimeError("REPORT_TIMEZONE must be an IANA zone name, e.g. Asia/Kuwait")
 
 MAX_LINES = 20
+MAX_ZONES = 20
+
+# The one place weekend days are defined, as Python weekday numbers (Mon=0 .. Sun=6).
+# Default Fri+Sat for Kuwait; confirm with the client and change via env, never in chart code.
+WEEKEND_DAYS = frozenset(int(d) for d in os.getenv("REPORT_WEEKEND_DAYS", "4,5").split(",") if d.strip())
+if not WEEKEND_DAYS or not WEEKEND_DAYS <= set(range(7)):
+    raise RuntimeError("REPORT_WEEKEND_DAYS must be comma-separated weekday numbers 0-6 (Mon=0), e.g. 4,5")
+DAY_KEYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 # Single source of metric ids and wording for API, CSV and PDF (frontend i18n mirrors it).
 # id: (group, English, Arabic, summarise() fields it exposes)
@@ -33,6 +41,7 @@ METRICS = {
     "hourly_footfall": ("footfall", "Hourly Footfall", "الحركة بالساعة", ("hourly",)),
     "daily_footfall": ("footfall", "Daily Footfall", "الحركة اليومية", ("daily",)),
     "weekly_footfall": ("footfall", "Weekly Footfall", "الحركة الأسبوعية", ("weekly",)),
+    "traffic_distribution": ("footfall", "Traffic Distribution", "توزيع الحركة", ("traffic_distribution",)),
     "male": ("demographics", "Male Visitors", "الزوار الذكور", ("male", "male_pct")),
     "female_unclassified": ("demographics", "Female / Unclassified Visitors", "الزائرات / غير المصنفين",
                             ("female_unclassified", "female_unclassified_pct")),
@@ -82,14 +91,14 @@ def _utc_bound(day: date):
     return func.timezone(_TZ, cast(datetime.combine(day, time.min), DateTime))
 
 
-def _window(start: date, end: date):
+def _window(start: date, end: date, T=R):
     lo, hi = _utc_bound(start), _utc_bound(end + timedelta(days=1))
     # recorded_at bounds are an index-friendly superset (windows are < 1 day).
     return [
-        R.recorded_at >= lo,
-        R.recorded_at < _utc_bound(end + timedelta(days=2)),
-        func.coalesce(R.period_start_at, R.recorded_at) >= lo,
-        func.coalesce(R.period_start_at, R.recorded_at) < hi,
+        T.recorded_at >= lo,
+        T.recorded_at < _utc_bound(end + timedelta(days=2)),
+        func.coalesce(T.period_start_at, T.recorded_at) >= lo,
+        func.coalesce(T.period_start_at, T.recorded_at) < hi,
     ]
 
 
@@ -168,6 +177,24 @@ def _hour_label(h: int) -> str:
     return f"{h:02d}:00–{(h + 1) % 24:02d}:00"
 
 
+def traffic_distribution(daily_rows: list[dict]) -> dict:
+    """Share of entries by weekday and weekday-vs-weekend, from per-local-date rows
+    (already in REPORT_TIMEZONE), so Analytics, CSV and PDF all read the same figures."""
+    dow = [0] * 7
+    for row in daily_rows:
+        dow[date.fromisoformat(row["date"]).weekday()] += row["entries"]
+    total = sum(dow)
+    weekend = sum(dow[i] for i in WEEKEND_DAYS)
+    item = lambda key, n: {"key": key, "entries": n, "percentage": _pct(n, total) or 0.0}
+    return {
+        "timezone": REPORT_TIMEZONE,
+        "total_entries": total,
+        "weekend_days": [DAY_KEYS[i] for i in sorted(WEEKEND_DAYS)],
+        "weekday_weekend": [item("weekdays", total - weekend), item("weekend", weekend)],
+        "day_of_week": [item(k, dow[i]) for i, k in enumerate(DAY_KEYS)],
+    }
+
+
 def summarise(totals: dict, hourly: dict, daily: dict, active_hours: int,
               prev: dict, start: date, end: date) -> dict:
     """Build one line's (or the combined) metrics from SQL aggregates.
@@ -222,6 +249,7 @@ def summarise(totals: dict, hourly: dict, daily: dict, active_hours: int,
         "hourly": hourly_rows,
         "daily": daily_rows,
         "weekly": list(weekly.values()),
+        "traffic_distribution": traffic_distribution(daily_rows),
         "previous": {
             "entries": prev["entries"],
             "exits": prev["exits"],
@@ -237,19 +265,32 @@ def _empty_totals():
             "age_dist": [0] * 8, "readings": 0}
 
 
+def filter_lines(lines: list[dict], line_uuids=(), line_keys=()) -> list[dict]:
+    """Keep the selected lines. line_keys are exact (sensor_id, line_uuid) pairs;
+    legacy line_uuids match a uuid on every sensor in scope."""
+    if line_keys:
+        wanted = {(int(s), u) for s, u in line_keys}
+        lines = [l for l in lines if (l["sensor_id"], l["line_uuid"]) in wanted]
+        found = {(l["sensor_id"], l["line_uuid"]) for l in lines}
+    elif line_uuids:
+        wanted = set(line_uuids)
+        lines = [l for l in lines if l["line_uuid"] in wanted]
+        found = {l["line_uuid"] for l in lines}
+    else:
+        return lines
+    if found != wanted:
+        raise HTTPException(status_code=404, detail="Counting line not found")
+    return lines
+
+
 async def build_report(
     db: AsyncSession, user: dict, start: date, end: date,
-    store_ids=(), sensor_ids=(), line_uuids=(),
+    store_ids=(), sensor_ids=(), line_uuids=(), line_keys=(), zone_keys=(),
 ) -> dict:
     if end < start:
         raise HTTPException(status_code=400, detail="end_date must be on or after start_date")
 
-    lines = await accessible_lines(db, user, store_ids, sensor_ids)
-    if line_uuids:
-        wanted = set(line_uuids)
-        lines = [l for l in lines if l["line_uuid"] in wanted]
-        if {l["line_uuid"] for l in lines} != wanted:
-            raise HTTPException(status_code=404, detail="Counting line not found")
+    lines = filter_lines(await accessible_lines(db, user, store_ids, sensor_ids), line_uuids, line_keys)
     if len(lines) > MAX_LINES:
         raise HTTPException(status_code=400, detail=f"Select at most {MAX_LINES} counting lines")
 
@@ -271,6 +312,8 @@ async def build_report(
         "previous_end_date": prev_end.isoformat(),
         "lines": [],
         "combined": None,
+        # Kept apart from lines: zone visits are dwell sessions, never footfall.
+        "zones": await build_zones(db, user, start, end, today, store_ids, sensor_ids, zone_keys),
     }
     if not lines:
         return report
@@ -372,3 +415,120 @@ def _sum_buckets(per_line):
         for k, vals in buckets.items():
             out[k] = tuple(a + b for a, b in zip(out.get(k, (0,) * len(vals)), vals))
     return out
+
+
+# ---------- Zones (sensor_region_readings) ----------
+# A zone is (sensor_id, region_uuid). Zone visits are dwell sessions (periodic rows' dwell_count),
+# never people or line crossings, and are never added to line entries. Occupancy is current_total,
+# a snapshot sent with periodic rows and on every change (trigger rows).
+ZONE_NOTE = {
+    "en": "Zone visits are dwell sessions: one person can create several, so they are not people counts and are not added to line entries.",
+    "ar": "زيارات المناطق هي جلسات مكوث: قد يُنشئ الشخص الواحد أكثر من جلسة، لذلك لا تمثل عدد أشخاص ولا تُضاف إلى الدخول عبر الخطوط.",
+}
+_Z_LOCAL = func.timezone(_TZ, func.coalesce(Z.period_start_at, Z.recorded_at))
+_Z_PERIODIC = Z.report_type == "periodic"
+
+
+async def accessible_zones(db: AsyncSession, user: dict, store_ids=(), sensor_ids=()) -> list[dict]:
+    await _require_accessible(db, user, store_ids, sensor_ids)
+    conds = [*_store_access(user), Sensor.is_enabled.is_(True)]
+    if store_ids:
+        conds.append(Store.id.in_(store_ids))
+    if sensor_ids:
+        conds.append(Sensor.id.in_(sensor_ids))
+    # shortcut: scans region readings in scope to discover zones (as accessible_lines does); add a zones table if slow.
+    rows = (
+        await db.execute(
+            select(
+                Z.sensor_id,
+                Z.region_uuid,
+                func.array_agg(aggregate_order_by(Z.region_name, Z.recorded_at.desc()))[1].label("region_name"),
+                Sensor.name.label("sensor_name"),
+                Store.id.label("store_id"),
+                Store.name.label("store_name"),
+                Store.location.label("store_location"),
+            )
+            .join(Sensor, Sensor.id == Z.sensor_id)
+            .join(Store, Store.id == Sensor.store_id)
+            .where(*conds)
+            .group_by(Z.sensor_id, Z.region_uuid, Sensor.id, Store.id)
+        )
+    ).mappings().all()
+    return sorted((dict(r) for r in rows),
+                  key=lambda r: (r["store_name"], r["sensor_name"], r["region_name"], r["region_uuid"]))
+
+
+def summarise_zone(totals: dict, hourly: dict, daily: dict, start: date, end: date, elapsed_days: int) -> dict:
+    """One zone's metrics. hourly: {hour: (visits, peak_occ)}; daily: {date: (visits, peak_occ, readings)}."""
+    visits = totals["visits"]
+    hourly_rows = [{"hour": h, "label": _hour_label(h), "visits": hourly.get(h, (0, None))[0],
+                    "peak_occupancy": hourly.get(h, (0, None))[1]} for h in range(24)]
+    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    daily_rows = [{"date": d.isoformat(), "visits": daily.get(d, (0, None, 0))[0],
+                   "peak_occupancy": daily.get(d, (0, None, 0))[1], "readings": daily.get(d, (0, None, 0))[2]}
+                  for d in days]
+    busiest = max(hourly_rows, key=lambda r: r["visits"]) if visits else None
+    at = totals["peak_at"] if totals["peak_occupancy"] else None  # an empty zone has no peak moment
+    return {
+        "visits": visits,
+        "avg_daily_visits": round(visits / elapsed_days, 1) if elapsed_days > 0 else None,
+        "peak_occupancy": totals["peak_occupancy"],
+        "peak_occupancy_at": at and at.isoformat(timespec="minutes"),
+        "peak_occupancy_hour": at and {"hour": at.hour, "label": _hour_label(at.hour)},
+        # Not derivable: empty periods are not stored and offline time is indistinguishable from an empty zone.
+        "avg_occupancy": None,
+        "avg_dwell_s": totals["avg_dwell_s"],
+        "busiest_hour": busiest and {"hour": busiest["hour"], "label": busiest["label"], "visits": busiest["visits"]},
+        "readings": totals["readings"],
+        "hourly": hourly_rows,
+        "daily": daily_rows,
+    }
+
+
+async def build_zones(db: AsyncSession, user: dict, start: date, end: date, today: date,
+                      store_ids=(), sensor_ids=(), zone_keys=()) -> list[dict]:
+    """Selected zones with their metrics; [] when no zone is selected (zones are opt-in)."""
+    if not zone_keys:
+        return []
+    wanted = {(int(s), u) for s, u in zone_keys}
+    zones = [z for z in await accessible_zones(db, user, store_ids, sensor_ids)
+             if (z["sensor_id"], z["region_uuid"]) in wanted]
+    if {(z["sensor_id"], z["region_uuid"]) for z in zones} != wanted:
+        raise HTTPException(status_code=404, detail="Zone not found")
+    if len(zones) > MAX_ZONES:
+        raise HTTPException(status_code=400, detail=f"Select at most {MAX_ZONES} zones")
+
+    key_cols = (Z.sensor_id, Z.region_uuid)
+    where = [tuple_(*key_cols).in_(list(wanted)), *_window(start, end, Z)]
+
+    async def grouped(*cols, extra=()):
+        q = select(*key_cols, *extra, *cols).where(*where).group_by(*key_cols, *extra)
+        return (await db.execute(q)).all()
+
+    visits = func.coalesce(func.sum(Z.dwell_count).filter(_Z_PERIODIC), 0)
+    has_dwell = _Z_PERIODIC & Z.avg_dwell_s.is_not(None)
+    totals = {
+        (sid, uuid): {"visits": v, "peak_occupancy": p, "peak_at": at, "readings": n,
+                      "avg_dwell_s": None if ad is None else round(float(ad))}
+        for sid, uuid, v, p, at, n, ad in await grouped(
+            visits,
+            func.max(Z.current_total),
+            # Earliest moment the peak was reached, local wall-clock.
+            func.array_agg(aggregate_order_by(func.timezone(_TZ, Z.recorded_at),
+                                              Z.current_total.desc(), Z.recorded_at))[1],
+            func.count(),
+            # Weighted by dwell_count, as GET /sensors/vs125/regions.
+            cast(func.sum(Z.avg_dwell_s * Z.dwell_count).filter(has_dwell), Numeric)
+            / func.nullif(func.sum(Z.dwell_count).filter(has_dwell), 0),
+        )
+    }
+    hourly, daily = {}, {}
+    for sid, uuid, h, v, p in await grouped(visits, func.max(Z.current_total), extra=(extract("hour", _Z_LOCAL),)):
+        hourly.setdefault((sid, uuid), {})[int(h)] = (v, p)
+    for sid, uuid, d, v, p, n in await grouped(visits, func.max(Z.current_total), func.count(), extra=(cast(_Z_LOCAL, Date),)):
+        daily.setdefault((sid, uuid), {})[d] = (v, p, n)
+
+    elapsed = (min(end, today) - start).days + 1  # a to-date period averages over days so far
+    empty = {"visits": 0, "peak_occupancy": None, "peak_at": None, "readings": 0, "avg_dwell_s": None}
+    return [{**z, "metrics": summarise_zone(totals.get(k, empty), hourly.get(k, {}), daily.get(k, {}), start, end, elapsed)}
+            for z in zones for k in [(z["sensor_id"], z["region_uuid"])]]

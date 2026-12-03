@@ -3,7 +3,7 @@ from datetime import date
 
 from app.services.pdf_service import (
     FEMALE_COLOR, MALE_COLOR, clock, comparable, heat_months, hour_range, insights, month_grid, period_text,
-    pictogram, render_html, visible_days, visible_weeks,
+    distribution_insights, pictogram, render_html, visible_days, visible_weeks,
 )
 from app.services.report_analytics import METRICS, select_metrics, summarise
 
@@ -116,3 +116,68 @@ def test_calendar_marks_no_data_and_upcoming_days():
     svg = str(month_grid(2026, 11, rep, rep["lines"][0]["metrics"], "en", "#1F5FBF"))
     assert svg.count("url(#h") == 19          # Nov 1-20 (today included) = 20 past days, 1 with data
     assert svg.count('fill="#fff" stroke="#CBD5E1"') == 10  # Nov 21-30 are upcoming outlines
+
+
+def test_traffic_distribution_renders_and_matches_analytics_payload():
+    short = _report(["entries", "traffic_distribution"], lines=2, end=date(2026, 11, 22))  # exactly 7 days
+    assert "Traffic by Day of Week" not in render_html(short, "en")
+    assert not any("largest share" in s for s in short["insights"])
+    rep = _report(["entries", "traffic_distribution"], lines=2, end=date(2026, 11, 23))  # 8 days
+    td = rep["combined"]["metrics"]["traffic_distribution"]  # same dict /reports/preview returns to Analytics
+    assert td["day_of_week"][0]["key"] == "monday" and td["total_entries"] == 10
+    html = render_html(rep, "en")
+    assert "Weekdays vs Weekend" in html and "Traffic by Day of Week" in html
+    assert "Monday (100%)" not in html and "Monday" in html and "100%" in html  # 16 Nov 2026 is a Monday
+    assert "Monday had the largest share of entries during this period (100%)." in rep["insights"]
+    assert "unique visitors" not in html.lower()
+    assert "الحركة حسب أيام الأسبوع" in render_html(rep, "ar")
+
+
+def test_distribution_insights_report_ties_and_skip_empty():
+    days = lambda *v: [{"key": k, "entries": n, "percentage": p} for k, n, p in v]
+    td = {"total_entries": 4, "weekend_days": ["friday", "saturday"],
+          "weekday_weekend": days(("weekdays", 2, 50.0), ("weekend", 2, 50.0)),
+          "day_of_week": days(("monday", 2, 50.0), ("tuesday", 0, 0.0), ("wednesday", 0, 0.0), ("thursday", 0, 0.0),
+                              ("friday", 2, 50.0), ("saturday", 0, 0.0), ("sunday", 0, 0.0))}
+    out = distribution_insights(td, "en")
+    assert "Weekdays and weekend days had equal shares of recorded entries." in out
+    assert "Monday and Friday were tied for the largest share of entries (50% each)." in out
+    assert distribution_insights({**td, "total_entries": 0}, "en") == []
+
+
+def _zone(name, uuid, visits_by_hour, peak, at="2026-11-16T15:24"):
+    from app.services.report_analytics import summarise_zone
+    from datetime import datetime
+    v = sum(visits_by_hour.values())
+    m = summarise_zone({"visits": v, "peak_occupancy": peak, "peak_at": datetime.fromisoformat(at) if peak else None,
+                        "readings": 3 if v or peak else 0, "avg_dwell_s": 11},
+                       {h: (n, 1) for h, n in visits_by_hour.items()}, {D: (v, peak, 3)}, D, D, 1)
+    return {"sensor_id": 3, "region_uuid": uuid, "region_name": name, "sensor_name": "S", "store_id": 1,
+            "store_name": "Main", "store_location": None, "metrics": m}
+
+
+def test_zone_metrics_and_section():
+    one = _report(["entries"])
+    one["zones"] = [_zone("Cashier <A>", "z1", {12: 46, 15: 24}, 2)]
+    m = one["zones"][0]["metrics"]
+    assert m["visits"] == 70 and m["avg_daily_visits"] == 70.0 and m["avg_occupancy"] is None
+    assert m["busiest_hour"]["hour"] == 12 and m["peak_occupancy_hour"]["hour"] == 15
+    html = render_html(one, "en")
+    assert "Zone Analysis" in html and "Average occupancy: not available" in html
+    assert "Cashier &lt;A&gt;" in html and "Zone Comparison" not in html  # single zone: no comparison
+    assert "unique visitors" not in html.lower()
+    multi = _report(["entries"], lines=2)
+    multi["zones"] = [_zone("A", "z1", {12: 46}, 2), _zone("B", "z2", {13: 1}, 1, "2026-11-16T13:18")]
+    multi["insights"] = insights(multi, "en")
+    html = render_html(multi, "en")
+    assert "Zone Comparison" in html and "Hourly zone activity" in html
+    assert "Zone visits (dwell sessions): 47 across 2 zones." in multi["insights"]
+    assert "Busiest zone by visits: A (46 visits)." in multi["insights"]
+    # Zone visits never leak into line footfall.
+    assert multi["combined"]["metrics"]["entries"] == 10
+    assert "تحليل المناطق" in render_html(multi, "ar")
+
+
+def test_no_zones_selected_means_no_zone_section():
+    html = render_html(_report(["entries"]), "en")
+    assert "Zone Analysis" not in html

@@ -1,6 +1,7 @@
 from datetime import date
 
-from app.services.report_analytics import _sum_buckets, _sum_totals, summarise
+from app.services import report_analytics
+from app.services.report_analytics import _sum_buckets, _sum_totals, summarise, traffic_distribution
 
 START, END = date(2026, 11, 29), date(2026, 12, 2)  # Sun..Wed: spans two ISO weeks
 
@@ -35,9 +36,78 @@ def test_metrics():
         ("2026-11-29", 4, 1), ("2026-11-30", 6, 3)]
 
 
+def test_traffic_distribution():
+    # Sun 29 Nov: 4, Tue 1 Dec: 6; Mon/Wed zero; Fri/Sat (weekend) zero.
+    daily = {date(2026, 11, 29): (4, 2, 3), date(2026, 12, 1): (6, 11, 5)}
+    td = summarise(_totals(10), {}, daily, 1, {"entries": 0, "exits": 0, "readings": 0}, START, END)["traffic_distribution"]
+    assert td["total_entries"] == 10 and td["weekend_days"] == ["friday", "saturday"]
+    assert [d["key"] for d in td["day_of_week"]][0] == "monday" and len(td["day_of_week"]) == 7
+    by = {d["key"]: (d["entries"], d["percentage"]) for d in td["day_of_week"]}
+    assert by["sunday"] == (4, 40.0) and by["tuesday"] == (6, 60.0) and by["friday"] == (0, 0.0)
+    assert sum(d["entries"] for d in td["day_of_week"]) == td["total_entries"]
+    ww = {d["key"]: d for d in td["weekday_weekend"]}
+    assert ww["weekdays"]["entries"] + ww["weekend"]["entries"] == 10 and ww["weekdays"]["percentage"] == 100.0
+
+
+def test_traffic_distribution_zero_and_weekend_config(monkeypatch):
+    empty = traffic_distribution([{"date": "2026-12-04", "entries": 0}])
+    assert empty["total_entries"] == 0 and all(d["percentage"] == 0.0 for d in empty["day_of_week"])
+    rows = [{"date": "2026-12-04", "entries": 3}, {"date": "2026-12-06", "entries": 1}]  # Fri, Sun
+    assert traffic_distribution(rows)["weekday_weekend"][1]["entries"] == 3
+    monkeypatch.setattr(report_analytics, "WEEKEND_DAYS", frozenset({5, 6}))  # Sat+Sun
+    alt = traffic_distribution(rows)
+    assert alt["weekday_weekend"][1]["entries"] == 1  # split changes...
+    assert alt["day_of_week"] == traffic_distribution(rows)["day_of_week"]  # ...seven-day shares do not
+
+
 def test_combined_sums_lines():
     a, b = _totals(3, 1, male=1), _totals(4, 2, male=2)
     a["age_dist"][0], b["age_dist"][0] = 1, 2
     t = _sum_totals([a, b])
     assert (t["entries"], t["exits"], t["male"], t["age_dist"][0]) == (7, 3, 3, 3)
     assert _sum_buckets([{9: (1, 2)}, {9: (3, 4), 10: (1, 0)}]) == {9: (4, 6), 10: (1, 0)}
+
+
+# --- counting-line selection: a line is (sensor_id, line_uuid) ---
+import pytest
+from fastapi import HTTPException
+
+from app.services.report_analytics import _store_access, filter_lines
+
+# Two sensors with the same uuid (e.g. a cloned device configuration).
+_LINES = [{"sensor_id": 1, "line_uuid": "u1"}, {"sensor_id": 2, "line_uuid": "u1"},
+          {"sensor_id": 2, "line_uuid": "u2"}]
+
+
+def test_line_keys_pick_exactly_one_sensor():
+    assert filter_lines(_LINES, line_keys=[(2, "u1")]) == [{"sensor_id": 2, "line_uuid": "u1"}]
+
+
+def test_legacy_line_uuids_still_match_every_sensor():
+    assert len(filter_lines(_LINES, line_uuids=["u1"])) == 2
+
+
+def test_no_selection_keeps_all_and_unknown_key_is_404():
+    assert filter_lines(_LINES) == _LINES
+    with pytest.raises(HTTPException) as e:
+        filter_lines(_LINES, line_keys=[(1, "u2")])  # u2 exists, but not on sensor 1
+    assert e.value.status_code == 404
+
+
+def test_store_access_rule():
+    sql = lambda u: " ".join(str(c) for c in _store_access(u))
+    admin = sql({"id": 5, "role": "org_admin", "organization_id": 9})
+    user = sql({"id": 5, "role": "store_user", "organization_id": 9})
+    assert "organization_id" in admin and "is_active" in admin and "user_store_access" not in admin
+    assert "user_store_access" in user and "organization_id" in user
+
+
+def test_report_request_line_keys():
+    from pydantic import ValidationError
+    from app.routers.reports import ReportRequest
+    base = {"start_date": "2026-11-01", "end_date": "2026-11-30", "metrics": ["entries"]}
+    req = ReportRequest(**base, line_keys=[{"sensor_id": 2, "line_uuid": "u1"}])
+    assert [(k.sensor_id, k.line_uuid) for k in req.line_keys] == [(2, "u1")] and req.line_uuids == []
+    for bad in ({"sensor_id": 2, "line_uuid": ""}, {"sensor_id": 2}, {"sensor_id": 2, "line_uuid": "u", "x": 1}):
+        with pytest.raises(ValidationError):
+            ReportRequest(**base, line_keys=[bad])

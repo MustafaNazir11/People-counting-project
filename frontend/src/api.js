@@ -53,6 +53,21 @@ export async function apiPost(path, token, body, { signal, download = false } = 
   return { blob: await response.blob(), filename }
 }
 
+// PUT / DELETE JSON; returns the parsed body, or null for 204 No Content.
+export async function apiSend(method, path, token, body) {
+  const response = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: {
+      Accept: 'application/json',
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+  await ensureOk(response)
+  return response.status === 204 ? null : response.json()
+}
+
 export async function loginManager(email, password) {
   const formData = new URLSearchParams()
   formData.set('username', email)

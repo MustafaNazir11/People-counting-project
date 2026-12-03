@@ -9,11 +9,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.database import AsyncSessionLocal
-from app.models import Organization, User
+from app.models import Organization, ReportEvent, User
 from app.services import pdf_service
 from app.services.report_analytics import (
     AGE_BUCKETS,
@@ -22,8 +23,11 @@ from app.services.report_analytics import (
     FEMALE_NOTE,
     HIDDEN_METRICS,
     MAX_LINES,
+    MAX_ZONES,
     METRICS,
+    ZONE_NOTE,
     accessible_lines,
+    accessible_zones,
     build_report,
     select_metrics,
 )
@@ -40,6 +44,20 @@ async def get_db():
         yield session
 
 
+class LineKey(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sensor_id: int
+    line_uuid: str = Field(min_length=1, max_length=100)
+
+
+class ZoneKey(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sensor_id: int
+    region_uuid: str = Field(min_length=1, max_length=100)
+
+
 class ReportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -48,7 +66,12 @@ class ReportRequest(BaseModel):
     end_date: date
     store_ids: list[int] = Field(default_factory=list, max_length=50)
     sensor_ids: list[int] = Field(default_factory=list, max_length=50)
+    # Legacy: a uuid alone matches that uuid on every sensor in scope. Prefer line_keys.
     line_uuids: list[str] = Field(default_factory=list, max_length=MAX_LINES)
+    # A counting line is (sensor_id, line_uuid); uuids are not guaranteed unique across sensors.
+    line_keys: list[LineKey] = Field(default_factory=list, max_length=MAX_LINES)
+    # Zone analysis is opt-in: empty = no zone section (unlike lines, where empty = all in scope).
+    zone_keys: list[ZoneKey] = Field(default_factory=list, max_length=MAX_ZONES)
     metrics: list[MetricId] = Field(min_length=1, max_length=len(METRICS))
     language: Literal["en", "ar"] = "en"
 
@@ -71,6 +94,8 @@ async def _report(req: ReportRequest, user: dict, db: AsyncSession) -> dict:
     report = await build_report(
         db, user, req.start_date, req.end_date,
         store_ids=req.store_ids, sensor_ids=req.sensor_ids, line_uuids=req.line_uuids,
+        line_keys=[(k.sensor_id, k.line_uuid) for k in req.line_keys],
+        zone_keys=[(k.sensor_id, k.region_uuid) for k in req.zone_keys],
     )
     report = select_metrics(report, req.metrics)
     report["report_name"] = req.report_name or ("تقرير حركة الزوار" if req.language == "ar" else "Visitor Footfall Report")
@@ -85,6 +110,7 @@ async def _report(req: ReportRequest, user: dict, db: AsyncSession) -> dict:
     report["notes"] = {
         "female_unclassified": FEMALE_NOTE[req.language],
         "combined": COMBINED_NOTE[req.language],
+        "zones": ZONE_NOTE[req.language],
     }
     return report
 
@@ -109,6 +135,86 @@ async def list_lines(
     db: AsyncSession = Depends(get_db),
 ):
     return {"lines": await accessible_lines(db, current_user, store_id, sensor_id)}
+
+
+class EventIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=120)
+    start_date: date
+    end_date: date
+
+    @model_validator(mode="after")
+    def _check(self):
+        if self.end_date < self.start_date:
+            raise ValueError("end_date must be on or after start_date")
+        if (self.end_date - self.start_date).days + 1 > MAX_DAYS:
+            raise ValueError(f"Date range cannot exceed {MAX_DAYS} days")
+        return self
+
+
+def _event_out(e: ReportEvent) -> dict:
+    return {"id": e.id, "name": e.name, "start_date": e.start_date.isoformat(), "end_date": e.end_date.isoformat()}
+
+
+async def _own_event(db: AsyncSession, user: dict, event_id: int) -> ReportEvent:
+    e = await db.scalar(select(ReportEvent).where(
+        ReportEvent.id == event_id, ReportEvent.organization_id == user["organization_id"]))
+    if not e:  # 404 for other organizations' events too: never reveal they exist
+        raise HTTPException(status_code=404, detail="Event not found")
+    return e
+
+
+async def _commit_event(db: AsyncSession, e: ReportEvent) -> dict:
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="An event with this name already exists")
+    await db.refresh(e)
+    return _event_out(e)
+
+
+# Saved events are shared by everyone in the organization.
+@router.get("/events")
+async def list_events(current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    rows = (await db.scalars(select(ReportEvent)
+                             .where(ReportEvent.organization_id == current_user["organization_id"])
+                             .order_by(ReportEvent.start_date.desc(), ReportEvent.name))).all()
+    return {"events": [_event_out(e) for e in rows]}
+
+
+@router.post("/events", status_code=201)
+async def create_event(body: EventIn, current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    e = ReportEvent(organization_id=current_user["organization_id"], created_by=current_user["id"], **body.model_dump())
+    db.add(e)
+    return await _commit_event(db, e)
+
+
+@router.put("/events/{event_id}")
+async def update_event(event_id: int, body: EventIn, current_user: dict = Depends(get_current_user),
+                       db: AsyncSession = Depends(get_db)):
+    e = await _own_event(db, current_user, event_id)
+    for k, v in body.model_dump().items():
+        setattr(e, k, v)
+    return await _commit_event(db, e)
+
+
+@router.delete("/events/{event_id}", status_code=204)
+async def delete_event(event_id: int, current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    await db.delete(await _own_event(db, current_user, event_id))
+    await db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/zones")
+async def list_zones(
+    store_id: list[int] = Query(default=[], max_length=50),
+    sensor_id: list[int] = Query(default=[], max_length=50),
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return {"zones": await accessible_zones(db, current_user, store_id, sensor_id)}
 
 
 @router.post("/preview")
@@ -190,12 +296,44 @@ async def export_csv(
             lambda r: (r["date"], r["entries"], r["exits"], r["readings"]))
     section("Weekly Footfall", "weekly", ["Week Starting", "People In", "People Out", "Days in Period"],
             lambda r: (r["week_start"], r["entries"], r["exits"], r["days_in_period"]))
+    if parts and "traffic_distribution" in parts[0][1]["metrics"]:
+        row()
+        row("Traffic Distribution (People In, share of selected period)")
+        row("Scope", "Counting Line", "Line UUID", "Group", "Day", "People In", "Share %")
+        for scope, p in parts:
+            td = p["metrics"]["traffic_distribution"]
+            for group in ("weekday_weekend", "day_of_week"):
+                for d in td[group]:
+                    row(scope, p.get("line_name"), p.get("line_uuid"), group, d["key"], d["entries"], d["percentage"])
     if parts and "age_dist" in parts[0][1]["metrics"]:
         row()
         row("Age Distribution (People In)")
         row("Scope", "Counting Line", "Line UUID", *AGE_BUCKETS)
         for scope, p in parts:
             row(scope, p.get("line_name"), p.get("line_uuid"), *p["metrics"]["age_dist"])
+
+    if report["zones"]:
+        row()
+        row("Zone Analysis (dwell sessions; not people counts, not added to line entries)")
+        row("Store", "Sensor", "Zone", "Zone UUID", "Zone Visits (dwell sessions)", "Avg Daily Zone Visits",
+            "Peak Occupancy", "Peak Occupancy At", "Busiest Hour (visits)", "Avg Dwell (s)", "Avg Occupancy", "Readings")
+        for z in report["zones"]:
+            zm = z["metrics"]
+            row(z["store_name"], z["sensor_name"], z["region_name"], z["region_uuid"], zm["visits"], zm["avg_daily_visits"],
+                zm["peak_occupancy"], zm["peak_occupancy_at"], zm["busiest_hour"] and zm["busiest_hour"]["label"],
+                zm["avg_dwell_s"], "Not available", zm["readings"])
+        row()
+        row("Daily Zone Activity")
+        row("Zone", "Zone UUID", "Date", "Zone Visits", "Peak Occupancy", "Readings")
+        for z in report["zones"]:
+            for d in z["metrics"]["daily"]:
+                row(z["region_name"], z["region_uuid"], d["date"], d["visits"], d["peak_occupancy"], d["readings"])
+        row()
+        row("Hourly Zone Activity")
+        row("Zone", "Zone UUID", "Hour", "Zone Visits", "Peak Occupancy")
+        for z in report["zones"]:
+            for h in z["metrics"]["hourly"]:
+                row(z["region_name"], z["region_uuid"], h["label"], h["visits"], h["peak_occupancy"])
 
     # BOM so Excel opens UTF-8 (Arabic line names) correctly.
     return Response(

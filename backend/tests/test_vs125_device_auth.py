@@ -22,6 +22,7 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.database import Base
@@ -281,8 +282,10 @@ async def env():
         await db.flush()
         token_a, token_b = generate_ingest_token(), generate_ingest_token()
         db.add_all([
-            SensorIngestCredential(sensor_id=sensor_a.id, token_hash=hash_ingest_token(token_a)),
-            SensorIngestCredential(sensor_id=sensor_b.id, token_hash=hash_ingest_token(token_b)),
+            SensorIngestCredential(sensor_id=sensor_a.id, serial_number="SN-A",
+                                   token_hash=hash_ingest_token(token_a)),
+            SensorIngestCredential(sensor_id=sensor_b.id, serial_number="SN-B",
+                                   token_hash=hash_ingest_token(token_b)),
         ])
         await db.commit()
         ids = {"a": sensor_a.id, "b": sensor_b.id, "store_b": store_b.id}
@@ -372,6 +375,31 @@ async def test_cli_create_keeps_old_credential_valid_then_explicit_revoke(env):
     assert (await c.post(WEBHOOK, json=TEST_EVENT, headers=basic("SN-A", new_token))).status_code == 200
     # Sensor B is unaffected by sensor A's revocation.
     assert (await c.post(WEBHOOK, json=TEST_EVENT, headers=basic("SN-B", env.token_b))).status_code == 200
+
+
+@requires_db
+@pytest.mark.asyncio
+async def test_credential_serial_number_always_matches_its_sensor(env):
+    async with env.sessions() as db:
+        _, new_id, _ = await create_credential(db, env.ids["a"])
+        assert (await db.get(SensorIngestCredential, new_id)).serial_number == "SN-A"
+
+    # The composite FK rejects a credential carrying another sensor's serial.
+    async with env.sessions() as db:
+        db.add(SensorIngestCredential(sensor_id=env.ids["a"], serial_number="SN-B",
+                                      token_hash=hash_ingest_token(generate_ingest_token())))
+        with pytest.raises(IntegrityError):
+            await db.commit()
+
+    # Correcting a sensor's serial cascades to its credentials.
+    async with env.sessions() as db:
+        await db.execute(update(Sensor).where(Sensor.id == env.ids["a"]).values(serial_number="SN-A2"))
+        await db.commit()
+        serials = (await db.execute(
+            select(SensorIngestCredential.serial_number)
+            .where(SensorIngestCredential.sensor_id == env.ids["a"])
+        )).scalars().all()
+    assert serials and set(serials) == {"SN-A2"}
 
 
 @requires_db

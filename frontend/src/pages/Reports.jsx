@@ -3,12 +3,16 @@ import {
   AlertCircle,
   ArrowDownToLine,
   BarChart2,
+  CalendarDays,
   ChevronDown,
   FileText,
   Loader2,
   Mail,
+  Pencil,
+  Plus,
   Sparkles,
   TableProperties,
+  X,
 } from 'lucide-react'
 import {
   Bar,
@@ -21,11 +25,13 @@ import {
 } from 'recharts'
 import { useTranslation } from 'react-i18next'
 import { apiFetch, apiPost } from '../api'
+import useSavedEvents from '../hooks/useSavedEvents'
 import { arNum } from '../utils/arNum'
-import i18next from '../i18n'
 import useStores from '../hooks/useStores'
 import useSensors from '../hooks/useSensors'
-import { COMPARE_COLOR, ENTRY_COLOR, EXIT_COLOR, FEMALE_COLOR, MALE_COLOR } from '../components/analytics/analyticsHelpers'
+import { COMPARE_COLOR, ENTRY_COLOR, EXIT_COLOR, FEMALE_COLOR, MALE_COLOR, formatDateShort } from '../components/analytics/analyticsHelpers'
+import { initialPeriodState, kuwaitToday, resolvePeriod } from '../utils/periods'
+import { lineKeyOf, toLineKeys } from '../utils/compare'
 
 // ─── Festival / event configuration ────────────────────────────────────────
 // Edit dates here each year. startDate / endDate are ISO YYYY-MM-DD strings.
@@ -43,7 +49,7 @@ export const FESTIVAL_EVENTS = [
 // ─── Metric definitions ─────────────────────────────────────────────────────
 // Ids and wording mirror the backend catalog (report_analytics.METRICS); labels live in reports.metrics.<id>.
 export const METRIC_GROUPS = [
-  { groupKey: 'metricGroupFootfall',  metrics: ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall', 'weekly_footfall'] },
+  { groupKey: 'metricGroupFootfall',  metrics: ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall', 'weekly_footfall', 'traffic_distribution'] },
   { groupKey: 'metricDemographics',   metrics: ['male', 'female_unclassified', 'group_arrivals'] }, // age_distribution hidden until validated
   { groupKey: 'metricGroupSecondary', metrics: ['exits', 'avg_entries_per_active_hour', 'in_vs_out', 'period_comparison'] },
 ]
@@ -60,41 +66,13 @@ const STATIC_ROWS = [
 ]
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-function today() {
-  return new Date().toISOString().slice(0, 10)
-}
-
-function isoWeekBounds(dateStr) {
-  const d = new Date(`${dateStr}T00:00:00`)
-  const day = d.getDay() // 0=Sun
-  const mon = new Date(d)
-  mon.setDate(d.getDate() - ((day + 6) % 7))
-  const sun = new Date(mon)
-  sun.setDate(mon.getDate() + 6)
-  return [mon.toISOString().slice(0, 10), sun.toISOString().slice(0, 10)]
-}
-
-function monthBounds(year, month) {
-  const start = `${year}-${String(month).padStart(2, '0')}-01`
-  const last = new Date(year, month, 0).getDate()
-  const end = `${year}-${String(month).padStart(2, '0')}-${String(last).padStart(2, '0')}`
-  return [start, end]
-}
-
-function yearBounds(year) {
-  return [`${year}-01-01`, `${year}-12-31`]
-}
+// Kuwait calendar day; toISOString() gave the UTC day (wrong 00:00–03:00 Kuwait).
+const today = () => kuwaitToday()
 
 function formatDateTime(value) {
   return new Intl.DateTimeFormat('en-US', {
     month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
   }).format(new Date(value))
-}
-
-function formatDateShort(isoStr) {
-  if (!isoStr) return ''
-  const [y, m, d] = isoStr.split('-').map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString(i18next.language === 'ar' ? 'ar-EG' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 function getStatusTone(status) {
@@ -103,10 +81,6 @@ function getStatusTone(status) {
   if (l.includes('low'))    return 'bg-subtle text-body border-line'
   if (l.includes('stable')) return 'bg-success-soft text-success-dark border-success-line'
   return 'bg-blue-soft text-navy border-blue-line'
-}
-
-function quarterBounds(year, quarter) {
-  return [monthBounds(year, quarter * 3 - 2)[0], monthBounds(year, quarter * 3)[1]]
 }
 
 function downloadBlob({ blob, filename }) {
@@ -133,16 +107,16 @@ const tooltipStyle = {
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
 
-function SegmentedControl({ options, value, onChange }) {
+export function SegmentedControl({ options, value, onChange }) {
   return (
-    <div className="inline-flex rounded-lg border border-line bg-subtle p-0.5">
+    <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-subtle p-0.5">
       {options.map((opt) => (
         <button
           key={opt.value}
           type="button"
           onClick={() => onChange(opt.value)}
           aria-pressed={value === opt.value}
-          className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+          className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
             value === opt.value
               ? 'bg-white text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
               : 'text-muted hover:text-body'
@@ -155,7 +129,7 @@ function SegmentedControl({ options, value, onChange }) {
   )
 }
 
-function FieldRow({ label, children }) {
+export function FieldRow({ label, children }) {
   return (
     <label className="flex flex-col gap-1.5">
       <span className="text-xs font-medium text-muted">{label}</span>
@@ -164,10 +138,10 @@ function FieldRow({ label, children }) {
   )
 }
 
-const inputCls = 'h-9 rounded-lg border border-line bg-white px-3 text-sm text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink/10 disabled:bg-subtle disabled:text-faint disabled:cursor-not-allowed'
+const inputCls = 'h-10 rounded-lg border border-line bg-white px-3 text-base sm:h-9 sm:text-sm text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink/10 disabled:bg-subtle disabled:text-faint disabled:cursor-not-allowed'
 const selectCls = inputCls + ' w-full appearance-none pe-8'
 
-function SelectWrapper({ value, onChange, disabled, children }) {
+export function SelectWrapper({ value, onChange, disabled, children }) {
   return (
     <div className="relative">
       <select
@@ -186,7 +160,7 @@ function SelectWrapper({ value, onChange, disabled, children }) {
 
 // Period date inputs ─────────────────────────────────────────────────────────
 
-function PeriodInputs({ periodType, periodState, onChange }) {
+export function PeriodInputs({ periodType, periodState, onChange }) {
   const { t } = useTranslation()
   const { day, weekDate, month, monthYear, quarter, quarterYear, year, customStart, customEnd } = periodState
 
@@ -261,7 +235,7 @@ function PeriodInputs({ periodType, periodState, onChange }) {
 function MetricSelector({ selected, onToggle }) {
   const { t } = useTranslation()
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
       {METRIC_GROUPS.map((group) => (
         <div key={group.groupKey} className="rounded-xl border border-subtle bg-subtle p-4">
           <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">{t(`reports.${group.groupKey}`)}</p>
@@ -293,58 +267,217 @@ function MetricSelector({ selected, onToggle }) {
 
 // Event selector ──────────────────────────────────────────────────────────────
 
-function EventSelector({ eventId, eventDates, customName, onEventChange, onDatesChange, onCustomNameChange }) {
+const isSavedId = (id) => String(id).startsWith('saved:')
+const eventRange = (start, end) => (!start ? '' : start === end ? formatDateShort(start) : `${formatDateShort(start)} – ${formatDateShort(end)}`)
+
+// Event list with each event's dates; saved events can be deleted from the list when onDelete is given.
+// A custom listbox because a native <select> cannot hold a delete button per option.
+function EventDropdown({ value, onChange, savedEvents, onDelete }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [open])
+
+  const presets = FESTIVAL_EVENTS.filter((e) => e.id !== 'custom').map((e) => ({ value: e.id, name: e.name, start: e.startDate, end: e.endDate }))
+  const saved = savedEvents.map((e) => ({ value: `saved:${e.id}`, name: e.name, start: e.start_date, end: e.end_date, event: e }))
+  const custom = { value: 'custom', name: FESTIVAL_EVENTS.find((e) => e.id === 'custom').name }
+  const current = [...presets, ...saved, custom].find((o) => o.value === value) ?? custom
+  const pick = (v) => { onChange(v); setOpen(false) }
+
+  const row = (o) => (
+    <div key={o.value} role="option" aria-selected={o.value === value}
+      className={`flex items-center gap-1 rounded-md ${o.value === value ? 'bg-subtle' : 'hover:bg-subtle'}`}>
+      <button type="button" onClick={() => pick(o.value)} className="flex min-w-0 flex-1 flex-col items-start px-2.5 py-1.5 text-start">
+        <span className="truncate text-sm text-ink">{o.name}</span>
+        {o.start && <span className="text-xs text-faint"><bdi>{eventRange(o.start, o.end)}</bdi></span>}
+      </button>
+      {onDelete && o.event && (
+        <button type="button" onClick={() => { setOpen(false); onDelete(o.event) }}
+          aria-label={t('reports.deleteEventLabel', { name: o.name })} title={t('reports.deleteEventLabel', { name: o.name })}
+          className="me-1 rounded p-1.5 text-faint hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-blue">
+          <X size={14} />
+        </button>
+      )}
+    </div>
+  )
+
+  return (
+    <div ref={ref} className="relative min-w-0 flex-1">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open}
+        className={`${selectCls} flex items-center gap-2 text-start`}>
+        <span className="min-w-0 flex-1 truncate">
+          {current.name}
+          {current.start && <span className="ms-2 text-xs text-faint"><bdi>{eventRange(current.start, current.end)}</bdi></span>}
+        </span>
+        <ChevronDown size={14} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-muted" />
+      </button>
+      {open && (
+        <div role="listbox" className="absolute z-20 mt-1 max-h-80 w-full overflow-y-auto rounded-lg border border-line bg-white p-1 shadow-[0_8px_24px_rgba(23,38,60,0.12)]">
+          {presets.map(row)}
+          {saved.length > 0 && (
+            <>
+              <p className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">{t('reports.savedEvents')}</p>
+              {saved.map(row)}
+            </>
+          )}
+          <div className="my-1 border-t border-subtle" />
+          {row(custom)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// In-page confirmation (native <dialog>: backdrop, Escape and focus trap come built in).
+function ConfirmDialog({ open, title, message, confirmLabel, onConfirm, onCancel, busy }) {
+  const { t } = useTranslation()
+  const ref = useRef(null)
+  useEffect(() => {
+    const d = ref.current
+    if (open && !d.open) d.showModal()
+    if (!open && d.open) d.close()
+  }, [open])
+  return (
+    <dialog ref={ref} onClose={onCancel} aria-labelledby="confirm-title"
+      className="m-auto w-[min(92vw,420px)] rounded-2xl border border-line bg-white p-0 text-ink shadow-[0_16px_48px_rgba(23,38,60,0.2)] backdrop:bg-ink/40">
+      <div className="flex gap-3 p-5">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-700"><AlertCircle size={18} /></span>
+        <div className="min-w-0">
+          <h2 id="confirm-title" className="text-base font-semibold text-ink">{title}</h2>
+          <p className="mt-1 break-words text-sm text-body">{message}</p>
+        </div>
+      </div>
+      <div className="flex justify-end gap-2 border-t border-subtle px-5 py-3">
+        <button type="button" onClick={onCancel} disabled={busy} autoFocus
+          className="rounded-full border border-line bg-white px-4 py-2 text-sm font-medium text-body hover:bg-subtle disabled:opacity-50">
+          {t('common.cancel')}
+        </button>
+        <button type="button" onClick={onConfirm} disabled={busy}
+          className="inline-flex items-center gap-1.5 rounded-full bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60">
+          {busy && <Loader2 size={14} className="animate-spin" />}{confirmLabel}
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
+function EventEditor({ mode, initial, onSave, onCancel, busy }) {
+  const { t } = useTranslation()
+  const [draft, setDraft] = useState(initial)
+  const valid = Boolean(draft.name.trim() && draft.start && draft.end && draft.start <= draft.end)
+  return (
+    <div className="space-y-3 rounded-lg border border-line bg-subtle p-3">
+      <p className="text-xs font-semibold text-ink">{t(mode === 'edit' ? 'reports.editEvent' : 'reports.newEvent')}</p>
+      <FieldRow label={t('reports.eventName')}>
+        <input type="text" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+          placeholder={t('reports.eventNamePlaceholder')} maxLength={120} className={inputCls} autoFocus />
+      </FieldRow>
+      <div className="flex flex-wrap gap-3">
+        <FieldRow label={t('reports.startDate')}>
+          <input type="date" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} className={inputCls} />
+        </FieldRow>
+        <FieldRow label={t('reports.endDate')}>
+          <input type="date" value={draft.end} min={draft.start} onChange={(e) => setDraft({ ...draft, end: e.target.value })} className={inputCls} />
+        </FieldRow>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => onSave({ name: draft.name.trim(), start_date: draft.start, end_date: draft.end })}
+          disabled={busy || !valid} title={valid ? undefined : t('reports.eventNeedsNameDates')}
+          className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-2 text-xs font-medium text-white hover:bg-navy-hover disabled:cursor-not-allowed disabled:opacity-50">
+          {busy && <Loader2 size={13} className="animate-spin" />}
+          {t(mode === 'edit' ? 'reports.saveChanges' : 'reports.saveEvent')}
+        </button>
+        <button type="button" onClick={onCancel} disabled={busy}
+          className="rounded-full border border-line bg-white px-4 py-2 text-xs font-medium text-body hover:bg-subtle disabled:opacity-50">
+          {t('common.cancel')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// savedEvents shows saved events; onDeleteEvent / onCreateClick / editor (Reports only) add management.
+export function EventSelector({
+  eventId, eventDates, customName, onEventChange, onDatesChange, onCustomNameChange,
+  savedEvents = [], onDeleteEvent, onCreateClick, editor, onEditorSave, onEditorCancel, eventBusy = false, eventMessage = '',
+}) {
   const { t } = useTranslation()
   const event = FESTIVAL_EVENTS.find((e) => e.id === eventId)
 
   return (
     <div className="space-y-4">
       <FieldRow label={t('reports.event')}>
-        <SelectWrapper value={eventId} onChange={onEventChange}>
-          {FESTIVAL_EVENTS.map((e) => (
-            <option key={e.id} value={e.id}>{e.name}</option>
-          ))}
-        </SelectWrapper>
+        <div className="flex items-center gap-2">
+          <EventDropdown value={eventId} onChange={onEventChange} savedEvents={savedEvents} onDelete={onDeleteEvent} />
+          {onCreateClick && (
+            <button type="button" onClick={onCreateClick} disabled={eventBusy}
+              aria-label={t('reports.createEvent')} title={t('reports.createEvent')}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink hover:bg-subtle disabled:opacity-50 sm:h-9 sm:w-9">
+              <Plus size={16} />
+            </button>
+          )}
+        </div>
       </FieldRow>
 
-      {eventId === 'custom' && (
-        <FieldRow label={t('reports.eventName')}>
-          <input
-            type="text"
-            value={customName}
-            onChange={(e) => onCustomNameChange(e.target.value)}
-            placeholder={t('reports.eventNamePlaceholder')}
-            maxLength={80}
-            className={inputCls}
-          />
-        </FieldRow>
-      )}
-
-      <div className="flex flex-wrap gap-3">
-        <FieldRow label={t('reports.startDate')}>
-          <input
-            type="date"
-            value={eventDates.start}
-            onChange={(e) => onDatesChange({ start: e.target.value })}
-            className={inputCls}
-          />
-        </FieldRow>
-        <FieldRow label={t('reports.endDate')}>
-          <input
-            type="date"
-            value={eventDates.end}
-            min={eventDates.start}
-            onChange={(e) => onDatesChange({ end: e.target.value })}
-            className={inputCls}
-          />
-        </FieldRow>
-      </div>
-
-      {event && event.id !== 'custom' && (
-        <p className="text-xs text-muted">
-          {t('reports.presetDatesNote')}
+      {editor ? (
+        <EventEditor key={`${editor.mode}:${editor.id ?? ''}`} mode={editor.mode} initial={editor.initial}
+          onSave={onEditorSave} onCancel={onEditorCancel} busy={eventBusy} />
+      ) : isSavedId(eventId) ? (
+        <p className="flex items-center gap-2 text-sm text-body">
+          <CalendarDays size={15} className="text-muted" aria-hidden="true" />
+          <bdi>{eventRange(eventDates.start, eventDates.end)}</bdi>
         </p>
+      ) : (
+        <>
+          {eventId === 'custom' && (
+            <FieldRow label={t('reports.eventName')}>
+              <input
+                type="text"
+                value={customName}
+                onChange={(e) => onCustomNameChange(e.target.value)}
+                placeholder={t('reports.eventNamePlaceholder')}
+                maxLength={80}
+                className={inputCls}
+              />
+            </FieldRow>
+          )}
+
+          <div className="flex flex-wrap gap-3">
+            <FieldRow label={t('reports.startDate')}>
+              <input
+                type="date"
+                value={eventDates.start}
+                onChange={(e) => onDatesChange({ start: e.target.value })}
+                className={inputCls}
+              />
+            </FieldRow>
+            <FieldRow label={t('reports.endDate')}>
+              <input
+                type="date"
+                value={eventDates.end}
+                min={eventDates.start}
+                onChange={(e) => onDatesChange({ end: e.target.value })}
+                className={inputCls}
+              />
+            </FieldRow>
+          </div>
+
+          {event && event.id !== 'custom' && (
+            <p className="text-xs text-muted">
+              {t('reports.presetDatesNote')}
+            </p>
+          )}
+        </>
       )}
+      {eventMessage && <p role="status" className="text-xs text-muted">{eventMessage}</p>}
     </div>
   )
 }
@@ -356,7 +489,7 @@ const pct = (v) => (v == null ? '–' : `${arNum(v)}%`)
 const growth = (v) => (v == null ? '–' : `${v > 0 ? '+' : ''}${arNum(v)}%`)
 const comparable = (r, m) => m.previous?.readings > 0 && !r.period_status
 
-function Panel({ title, wide, children }) {
+export function Panel({ title, wide, children }) {
   return (
     <div className={`rounded-2xl border border-line bg-white p-4 ${wide ? 'lg:col-span-2' : ''}`}>
       <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">{title}</p>
@@ -365,28 +498,32 @@ function Panel({ title, wide, children }) {
   )
 }
 
-function HBar({ label, value, max, color, suffix }) {
+export function HBar({ label, value, max, color, suffix }) {
   return (
     <div className="mb-2 flex items-center gap-3 text-sm">
-      <span className="w-36 shrink-0 text-body"><bdi>{label}</bdi></span>
+      <span className="w-24 shrink-0 truncate text-body sm:w-36"><bdi>{label}</bdi></span>
       <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-subtle">
         <div className="h-full rounded-full" style={{ width: `${max ? (100 * value) / max : 0}%`, background: color }} />
       </div>
-      <span className="w-28 shrink-0 text-end tabular-nums text-ink"><bdi>{num(value)}</bdi>{suffix && <bdi>{suffix}</bdi>}</span>
+      <span className="w-20 shrink-0 text-end tabular-nums text-ink sm:w-28"><bdi>{num(value)}</bdi>{suffix && <bdi>{suffix}</bdi>}</span>
     </div>
   )
 }
 
-function FootfallBars({ data, xKey, xFormat, tipFormat }) {
+// series: [{ key, name, color }]; the default is the single People In series used by reports.
+export function FootfallBars({ data, xKey, xFormat, tipFormat, series = [{ key: 'entries', color: COLORS.blue }] }) {
+  const multi = series.length > 1
   return (
     <div className="h-[200px] w-full" dir="ltr">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
+        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barGap={2}>
           <CartesianGrid stroke="#FAF8F3" vertical={false} />
           <XAxis dataKey={xKey} tickFormatter={xFormat} minTickGap={6} tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} />
           <YAxis tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} width={36} allowDecimals={false} tickFormatter={arNum} />
-          <Tooltip contentStyle={tooltipStyle} formatter={(v) => [arNum(v)]} labelFormatter={tipFormat} />
-          <Bar dataKey="entries" fill={COLORS.blue} radius={[4, 4, 0, 0]} maxBarSize={36} />
+          <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => (multi ? [v == null ? '–' : arNum(v), name] : [arNum(v)])} labelFormatter={tipFormat} />
+          {series.map((s) => (
+            <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={multi ? 18 : 36} />
+          ))}
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -427,7 +564,7 @@ function MetricPanels({ m, r }) {
   const active = (m.hourly ?? []).filter((h) => h.entries)
   const hours = active.length ? m.hourly.slice(active[0].hour, active[active.length - 1].hour + 1) : []
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
       {'hourly' in m && (
         <Panel title={`${L('hourly_footfall')} · ${t('reports.timezone')}`}>
           {hours.length ? <FootfallBars data={hours} xKey="hour" xFormat={(h) => String(h).padStart(2, '0')}
@@ -489,6 +626,56 @@ function MetricPanels({ m, r }) {
   )
 }
 
+const zoneKeyOf = (z) => `${z.sensor_id}:${z.region_uuid}`
+
+// Zone visits are dwell sessions and occupancy is people-at-once: shown apart from line footfall, never summed into it.
+function ZonePreview({ zones }) {
+  const { t } = useTranslation()
+  const dur = (s) => (s == null ? '–' : s >= 60 ? `${arNum(Math.floor(s / 60))}m ${arNum(s % 60)}s` : `${arNum(s)}s`)
+  const at = (iso) => (iso ? `${formatDateShort(iso.slice(0, 10))} ${iso.slice(11, 16)}` : '–')
+  return (
+    <section className="space-y-3">
+      <div className="rounded-xl border border-line bg-subtle px-4 py-3 text-sm text-body">
+        <span className="font-semibold text-ink">{t('reports.zoneAnalysis')}.</span> {t('reports.zoneNote')}
+      </div>
+      <div className="overflow-x-auto rounded-2xl border border-line">
+        <table className="min-w-full text-sm">
+          <thead className="bg-subtle text-[11px] uppercase tracking-[0.1em] text-muted">
+            <tr>
+              <th className="px-4 py-2.5 text-start font-semibold">{t('reports.zoneCol')}</th>
+              <th className="px-4 py-2.5 text-start font-semibold">{t('common.sensor')}</th>
+              <th className="px-4 py-2.5 text-end font-semibold">{t('reports.zoneVisits')}</th>
+              <th className="px-4 py-2.5 text-end font-semibold">{t('reports.avgDailyZoneVisits')}</th>
+              <th className="px-4 py-2.5 text-end font-semibold">{t('reports.peakOccupancy')}</th>
+              <th className="px-4 py-2.5 text-end font-semibold">{t('reports.peakOccupancyAt')}</th>
+              <th className="px-4 py-2.5 text-end font-semibold">{t('reports.busiestZoneHour')}</th>
+              <th className="px-4 py-2.5 text-end font-semibold">{t('reports.avgDwell')}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-subtle">
+            {zones.map((z) => {
+              const m = z.metrics
+              return (
+                <tr key={zoneKeyOf(z)}>
+                  <td className="px-4 py-2.5 font-medium text-ink">{z.region_name}</td>
+                  <td className="px-4 py-2.5 text-muted">{z.sensor_name}</td>
+                  <td className="px-4 py-2.5 text-end tabular-nums">{num(m.visits)}</td>
+                  <td className="px-4 py-2.5 text-end tabular-nums">{num(m.avg_daily_visits)}</td>
+                  <td className="px-4 py-2.5 text-end tabular-nums">{num(m.peak_occupancy)}</td>
+                  <td className="px-4 py-2.5 text-end"><bdi>{at(m.peak_occupancy_at)}</bdi></td>
+                  <td className="px-4 py-2.5 text-end"><bdi>{m.busiest_hour?.label ?? '–'}</bdi></td>
+                  <td className="px-4 py-2.5 text-end tabular-nums">{dur(m.avg_dwell_s)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-muted">{t('reports.avgOccupancyNa')}</p>
+    </section>
+  )
+}
+
 function ReportPreview({ result, onClearReport }) {
   const { t } = useTranslation()
   const L = (id) => t(`reports.metrics.${id}`)
@@ -497,12 +684,12 @@ function ReportPreview({ result, onClearReport }) {
   return (
     <div className="space-y-5 rounded-[20px] border border-blue/20 bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
             <Sparkles size={16} className="text-blue" />
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-blue">{t('reports.previewTitle')}</p>
           </div>
-          <h2 className="mt-1.5 text-xl font-semibold tracking-[-0.03em] text-ink">{result.report_name}</h2>
+          <h2 className="mt-1.5 break-words text-xl font-semibold tracking-[-0.03em] text-ink">{result.report_name}</h2>
           <p className="mt-1 text-sm text-muted">
             {formatDateShort(result.start_date)} – {formatDateShort(result.end_date)} · {t('reports.timezone')}
             {stores && ` · ${stores}`}
@@ -517,7 +704,7 @@ function ReportPreview({ result, onClearReport }) {
           </p>
         </div>
         <button type="button" onClick={onClearReport}
-          className="rounded-full border border-line px-3 py-1.5 text-xs text-muted hover:border-line hover:text-body">
+          className="shrink-0 rounded-full border border-line px-3 py-1.5 text-xs text-muted hover:border-line hover:text-body">
           {t('reports.clear')}
         </button>
       </div>
@@ -567,6 +754,8 @@ function ReportPreview({ result, onClearReport }) {
         </section>
       )}
 
+      {result.zones?.length > 0 && <ZonePreview zones={result.zones} />}
+
       {lines.map((l, i) => (
         <details key={`${l.sensor_id}:${l.line_uuid}`} open className="rounded-2xl border border-line p-4" style={{ borderInlineStart: `4px solid ${COLORS.blue}` }}>
           <summary className="cursor-pointer">
@@ -596,8 +785,13 @@ export default function Reports({ token, onOpenAnalytics }) {
   const [linesState, setLinesState] = useState({ scope: null, lines: [], error: '' })
   const lines = linesState.lines
   const linesLoading = Boolean(token) && linesState.scope !== linesScope
-  const [selectedLines, setSelectedLines] = useState(new Set()) // line_uuids; empty = all in scope
+  const [selectedLines, setSelectedLines] = useState(new Set()) // lineKeyOf() values; empty = all in scope
   const [reportName, setReportName] = useState('')
+  // Zones are opt-in (empty = no zone section); a zone is (sensor_id, region_uuid).
+  const [zonesState, setZonesState] = useState({ scope: null, zones: [], error: '' })
+  const zones = zonesState.zones
+  const zonesLoading = Boolean(token) && zonesState.scope !== linesScope
+  const [selectedZones, setSelectedZones] = useState(new Set())
 
   // Filter sensors by selected store
   const filteredSensors = useMemo(() => {
@@ -629,6 +823,34 @@ export default function Reports({ token, onOpenAnalytics }) {
     return () => controller.abort()
   }, [token, selectedStoreId, selectedSensorId])
 
+  // Zones the user can access within the store / sensor scope
+  useEffect(() => {
+    if (!token) return
+    const controller = new AbortController()
+    const qp = new URLSearchParams()
+    if (selectedStoreId !== 'all') qp.append('store_id', selectedStoreId)
+    if (selectedSensorId !== 'all') qp.append('sensor_id', selectedSensorId)
+    const scope = `${selectedStoreId}|${selectedSensorId}`
+    apiFetch(`/reports/zones?${qp}`, token, { signal: controller.signal })
+      .then((data) => {
+        setZonesState({ scope, zones: data.zones, error: '' })
+        setSelectedZones(new Set())
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') setZonesState({ scope, zones: [], error: err.message })
+      })
+    return () => controller.abort()
+  }, [token, selectedStoreId, selectedSensorId])
+
+  function toggleZone(key) {
+    setSelectedZones((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
   function toggleLine(uuid) {
     setSelectedLines((prev) => {
       const next = new Set(prev)
@@ -644,18 +866,7 @@ export default function Reports({ token, onOpenAnalytics }) {
 
   // ── Period state ───────────────────────────────────────────────────────────
   const [periodType, setPeriodType] = useState('month')
-  const now = new Date()
-  const [periodState, setPeriodStateRaw] = useState({
-    day:         today(),
-    weekDate:    today(),
-    month:       now.getMonth() + 1,
-    monthYear:   now.getFullYear(),
-    quarter:     Math.floor(now.getMonth() / 3) + 1,
-    quarterYear: now.getFullYear(),
-    year:        now.getFullYear(),
-    customStart: today(),
-    customEnd:   today(),
-  })
+  const [periodState, setPeriodStateRaw] = useState(() => initialPeriodState())
 
   function mergePeriod(patch) {
     setPeriodStateRaw((prev) => ({ ...prev, ...patch }))
@@ -681,10 +892,81 @@ export default function Reports({ token, onOpenAnalytics }) {
   })
   const [customEventName, setCustomEventName] = useState('')
 
+  // Saved events: named date ranges stored per organization (GET/POST/PUT/DELETE /reports/events).
+  const savedEventsApi = useSavedEvents(token)
+  const savedEvents = savedEventsApi.events
+  const selectedSaved = savedEvents.find((e) => `saved:${e.id}` === eventId)
+  const [eventEditor, setEventEditor] = useState(null) // null | { mode: 'create' | 'edit', id?, initial }
+  const [eventBusy, setEventBusy] = useState(false)
+  const [eventMessage, setEventMessage] = useState('')
+
+  function selectSaved(ev) {
+    setEventId(`saved:${ev.id}`)
+    setEventDatesRaw({ start: ev.start_date, end: ev.end_date })
+    setCustomEventName(ev.name)
+  }
+
   function handleEventIdChange(id) {
     setEventId(id)
+    setEventMessage('')
+    setEventEditor(null)
+    const saved = savedEvents.find((e) => `saved:${e.id}` === id)
+    if (saved) return selectSaved(saved)
+    if (id === 'custom') setCustomEventName('')
     const ev = FESTIVAL_EVENTS.find((e) => e.id === id)
     if (ev) setEventDatesRaw({ start: ev.startDate, end: ev.endDate })
+  }
+
+  async function runEventAction(action, doneMessage) {
+    setEventBusy(true)
+    setEventMessage('')
+    try {
+      await action()
+      setEventMessage(doneMessage)
+    } catch (err) {
+      setEventMessage(err.message)
+    } finally {
+      setEventBusy(false)
+    }
+  }
+
+  function openCreateEvent() {
+    setEventMessage('')
+    // Starting from a custom range pre-fills it, so it can be saved as is.
+    const fromCustom = eventId === 'custom'
+    setEventEditor({ mode: 'create', initial: {
+      name: fromCustom ? customEventName : '', start: fromCustom ? eventDates.start : '', end: fromCustom ? eventDates.end : '',
+    } })
+  }
+
+  function openEditEvent() {
+    if (!selectedSaved) return
+    setEventMessage('')
+    setEventEditor({ mode: 'edit', id: selectedSaved.id,
+      initial: { name: selectedSaved.name, start: selectedSaved.start_date, end: selectedSaved.end_date } })
+  }
+
+  const handleEditorSave = (body) => runEventAction(async () => {
+    const ev = eventEditor.mode === 'edit'
+      ? await savedEventsApi.update(eventEditor.id, body)
+      : await savedEventsApi.create(body)
+    selectSaved(ev)
+    setEventEditor(null)
+  }, t('reports.eventSaved'))
+
+  const [pendingDelete, setPendingDelete] = useState(null) // event awaiting confirmation in the dialog
+
+  function confirmDeleteEvent() {
+    const ev = pendingDelete
+    runEventAction(async () => {
+      await savedEventsApi.remove(ev.id)
+      if (eventId === `saved:${ev.id}`) {
+        setEventId('custom')
+        setCustomEventName('')
+        setEventDatesRaw({ start: '', end: '' })
+      }
+      if (eventEditor?.id === ev.id) setEventEditor(null)
+    }, t('reports.eventDeleted')).finally(() => setPendingDelete(null))
   }
 
   function mergeEventDates(patch) {
@@ -703,15 +985,7 @@ export default function Reports({ token, onOpenAnalytics }) {
     if (reportMode === 'event') {
       return [eventDates.start, eventDates.end]
     }
-    switch (periodType) {
-      case 'day':    return [periodState.day, periodState.day]
-      case 'week':   return isoWeekBounds(periodState.weekDate)
-      case 'month':  return monthBounds(periodState.monthYear, periodState.month)
-      case 'quarter': return quarterBounds(periodState.quarterYear, periodState.quarter)
-      case 'year':   return yearBounds(periodState.year)
-      case 'custom': return [periodState.customStart, periodState.customEnd]
-      default:       return [today(), today()]
-    }
+    return resolvePeriod(periodType, periodState)
   }
 
   // Request body shared by preview and exports (validated again on the server)
@@ -731,7 +1005,7 @@ export default function Reports({ token, onOpenAnalytics }) {
     }
     let name = reportName.trim()
     if (!name && reportMode === 'event') {
-      name = eventId === 'custom'
+      name = eventId === 'custom' || eventId.startsWith('saved:')
         ? (customEventName.trim() || 'Custom Event')
         : FESTIVAL_EVENTS.find((e) => e.id === eventId)?.name ?? ''
     }
@@ -741,7 +1015,8 @@ export default function Reports({ token, onOpenAnalytics }) {
       end_date: endDate,
       store_ids: selectedStoreId === 'all' ? [] : [Number(selectedStoreId)],
       sensor_ids: selectedSensorId === 'all' ? [] : [Number(selectedSensorId)],
-      line_uuids: [...selectedLines],
+      line_keys: toLineKeys(lines, selectedLines),
+      zone_keys: zones.filter((z) => selectedZones.has(zoneKeyOf(z))).map((z) => ({ sensor_id: z.sensor_id, region_uuid: z.region_uuid })),
       metrics: ALL_METRIC_IDS.filter((id) => selectedMetrics.has(id)),
       language: i18n.language === 'ar' ? 'ar' : 'en',
     }
@@ -782,36 +1057,54 @@ export default function Reports({ token, onOpenAnalytics }) {
     }
   }
 
-  // ── Summary (uses live report data when available, static fallback otherwise) ─
+  // ── Live totals for the current filters (shown until a report is generated) ─
+  const [startDate, endDate] = resolveDateRange()
+  const lineKeys = toLineKeys(lines, selectedLines)
+  const totalsKey = JSON.stringify([startDate, endDate, selectedStoreId, selectedSensorId, lineKeys])
+  const [liveTotals, setLiveTotals] = useState(null)
+
+  useEffect(() => {
+    if (!token || linesLoading) return
+    const [start, end, storeId, sensorId, keys] = JSON.parse(totalsKey)
+    if (!start || !end || start > end) return
+    const controller = new AbortController()
+    apiPost('/reports/preview', token, {
+      start_date: start,
+      end_date: end,
+      store_ids: storeId === 'all' ? [] : [Number(storeId)],
+      sensor_ids: sensorId === 'all' ? [] : [Number(sensorId)],
+      line_keys: keys,
+      metrics: ['entries', 'exits'],
+      language: 'en',
+    }, { signal: controller.signal })
+      .then(setLiveTotals)
+      .catch((err) => { if (err.name !== 'AbortError') setLiveTotals(null) })
+    return () => controller.abort()
+  }, [token, totalsKey, linesLoading])
+
+  // ── Summary (generated report wins, else live totals for the current filters) ─
   const summary = useMemo(() => {
-    if (reportResult?.lines?.length) {
-      const m = (reportResult.combined ?? reportResult.lines[0]).metrics
-      return {
-        totalEntries: m.entries,
-        totalExits: m.exits,
-        activeSensors: new Set(reportResult.lines.filter((l) => l.metrics.readings > 0).map((l) => l.sensor_id)).size,
-        combined: Boolean(reportResult.combined),
-      }
-    }
-    const totalEntries = STATIC_ROWS.reduce((s, r) => s + r.entries, 0)
-    const totalExits   = STATIC_ROWS.reduce((s, r) => s + r.exits, 0)
+    const r = reportResult?.lines?.length ? reportResult : liveTotals
+    if (!r?.lines?.length) return { totalEntries: 0, totalExits: 0, activeSensors: 0 }
+    const m = (r.combined ?? r.lines[0]).metrics
     return {
-      totalEntries,
-      totalExits,
-      activeSensors: new Set(STATIC_ROWS.map((r) => r.sensor)).size,
+      totalEntries: m.entries,
+      totalExits: m.exits,
+      activeSensors: new Set(r.lines.filter((l) => l.metrics.readings > 0).map((l) => l.sensor_id)).size,
+      combined: Boolean(r.combined),
     }
-  }, [reportResult])
+  }, [reportResult, liveTotals])
 
   // ─── Render ─────────────────────────────────────────────────────────────────
   return (
     <section className="space-y-6" style={{ fontFamily: 'Geist, Inter, Arial, sans-serif' }}>
 
       {/* ── Existing header (unchanged) ── */}
-      <header className="rounded-[20px] border border-line bg-white p-6 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-7">
+      <header className="rounded-[20px] border border-line bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-7">
         <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
           <div>
             <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('reports.title')}</p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-[-0.06em] text-ink">{t('reports.pageTitle')}</h1>
+            <h1 className="mt-2 text-2xl font-semibold tracking-[-0.06em] text-ink sm:text-3xl">{t('reports.pageTitle')}</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-body">
               {t('reports.pageSubtitle')}
             </p>
@@ -827,7 +1120,7 @@ export default function Reports({ token, onOpenAnalytics }) {
       </header>
 
       {/* ── Existing summary cards (unchanged) ── */}
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {[
           { label: t('reports.totalEntries') + (summary.combined ? ` · ${t('reports.combinedLabel')}` : ''), value: num(summary.totalEntries) },
           { label: t('reports.totalExits') + (summary.combined ? ` · ${t('reports.combinedLabel')}` : ''),   value: num(summary.totalExits) },
@@ -853,7 +1146,7 @@ export default function Reports({ token, onOpenAnalytics }) {
 
         <div className="space-y-6">
           {/* ── Top row: Scope left | Period right ── */}
-          <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
 
             {/* Left — Store / Sensor / Line */}
             <div className="flex flex-col gap-4 lg:border-r lg:border-subtle lg:pr-8">
@@ -884,7 +1177,7 @@ export default function Reports({ token, onOpenAnalytics }) {
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted">{t('reports.countingLines')}</span>
                   <div className="flex gap-3 text-xs">
-                    <button type="button" onClick={() => setSelectedLines(new Set(lines.map((l) => l.line_uuid)))}
+                    <button type="button" onClick={() => setSelectedLines(new Set(lines.map(lineKeyOf)))}
                       disabled={!lines.length} className="font-medium text-blue hover:underline disabled:opacity-40">{t('reports.selectAll')}</button>
                     <button type="button" onClick={() => setSelectedLines(new Set())}
                       disabled={!selectedLines.size} className="font-medium text-muted hover:underline disabled:opacity-40">{t('reports.clearAll')}</button>
@@ -898,15 +1191,49 @@ export default function Reports({ token, onOpenAnalytics }) {
                   ) : lines.length === 0 ? (
                     <p className="px-2 py-2 text-xs text-faint">{t('reports.noLinesFound')}</p>
                   ) : lines.map((l) => (
-                    <label key={`${l.sensor_id}:${l.line_uuid}`} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-subtle">
-                      <input type="checkbox" checked={selectedLines.has(l.line_uuid)} onChange={() => toggleLine(l.line_uuid)}
+                    <label key={lineKeyOf(l)} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-subtle">
+                      <input type="checkbox" checked={selectedLines.has(lineKeyOf(l))} onChange={() => toggleLine(lineKeyOf(l))}
                         className="h-4 w-4 accent-ink" />
-                      <span className="text-ink">{l.line_name}</span>
+                      <span className="min-w-0 truncate text-ink">{l.line_name}</span>
                       <span className="ms-auto truncate text-xs text-faint">{l.sensor_name}</span>
                     </label>
                   ))}
                 </div>
                 <p className="mt-1 text-[11px] text-faint">{t('reports.linesHint')}</p>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted">
+                    {t('reports.zones')}
+                    {selectedZones.size > 0 && (
+                      <span className="ms-2 rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold text-white">{t('reports.zonesSelected', { count: arNum(selectedZones.size) })}</span>
+                    )}
+                  </span>
+                  <div className="flex gap-3 text-xs">
+                    <button type="button" onClick={() => setSelectedZones(new Set(zones.map(zoneKeyOf)))}
+                      disabled={!zones.length} className="font-medium text-blue hover:underline disabled:opacity-40">{t('reports.selectAll')}</button>
+                    <button type="button" onClick={() => setSelectedZones(new Set())}
+                      disabled={!selectedZones.size} className="font-medium text-muted hover:underline disabled:opacity-40">{t('reports.clearAll')}</button>
+                  </div>
+                </div>
+                <div className="max-h-44 space-y-0.5 overflow-y-auto rounded-lg border border-line p-1.5">
+                  {zonesLoading ? (
+                    <div className="flex justify-center py-3"><Loader2 size={16} className="animate-spin text-muted" /></div>
+                  ) : zonesState.error ? (
+                    <p role="alert" className="px-2 py-2 text-xs text-red-700">{zonesState.error}</p>
+                  ) : zones.length === 0 ? (
+                    <p className="px-2 py-2 text-xs text-faint">{t('reports.noZonesFound')}</p>
+                  ) : zones.map((z) => (
+                    <label key={zoneKeyOf(z)} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-subtle">
+                      <input type="checkbox" checked={selectedZones.has(zoneKeyOf(z))} onChange={() => toggleZone(zoneKeyOf(z))}
+                        className="h-4 w-4 accent-ink" />
+                      <span className="min-w-0 truncate text-ink">{z.region_name}</span>
+                      <span className="ms-auto truncate text-xs text-faint">{z.sensor_name}</span>
+                    </label>
+                  ))}
+                </div>
+                <p className="mt-1 text-[11px] text-faint">{t('reports.zonesHint')}</p>
               </div>
             </div>
 
@@ -922,14 +1249,24 @@ export default function Reports({ token, onOpenAnalytics }) {
               {/* Report mode toggle */}
               <div>
                 <p className="mb-2 text-xs font-medium text-muted">{t('reports.reportType')}</p>
-                <SegmentedControl
-                  options={[
-                    { value: 'standard', label: t('reports.standardPeriod') },
-                    { value: 'event',    label: t('reports.eventFestival') },
-                  ]}
-                  value={reportMode}
-                  onChange={setReportMode}
-                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <SegmentedControl
+                    options={[
+                      { value: 'standard', label: t('reports.standardPeriod') },
+                      { value: 'event',    label: t('reports.eventFestival') },
+                    ]}
+                    value={reportMode}
+                    onChange={setReportMode}
+                  />
+                  {reportMode === 'event' && (
+                    <button type="button" onClick={openEditEvent} disabled={!selectedSaved || eventBusy}
+                      title={selectedSaved ? undefined : t('reports.editEventHint')}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40">
+                      <Pencil size={13} />
+                      {t('reports.editEventDetails')}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Standard period inputs */}
@@ -967,6 +1304,14 @@ export default function Reports({ token, onOpenAnalytics }) {
                   onEventChange={handleEventIdChange}
                   onDatesChange={mergeEventDates}
                   onCustomNameChange={setCustomEventName}
+                  savedEvents={savedEvents}
+                  onDeleteEvent={setPendingDelete}
+                  onCreateClick={openCreateEvent}
+                  editor={eventEditor}
+                  onEditorSave={handleEditorSave}
+                  onEditorCancel={() => setEventEditor(null)}
+                  eventBusy={eventBusy}
+                  eventMessage={eventMessage || savedEventsApi.error}
                 />
               )}
             </div>
@@ -977,7 +1322,7 @@ export default function Reports({ token, onOpenAnalytics }) {
 
           {/* ── Metric selector ── */}
           <div>
-            <div className="mb-3 flex items-center gap-2">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
               <p className="text-xs font-medium text-muted">{t('reports.reportMetric')}</p>
               {selectedMetrics.size > 0 && (
                 <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold text-white">
@@ -1010,7 +1355,7 @@ export default function Reports({ token, onOpenAnalytics }) {
               type="button"
               onClick={handleGenerateReport}
               disabled={reportLoading || !token}
-              className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white transition hover:bg-navy-hover disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-ink px-5 py-2.5 sm:w-auto text-sm font-medium text-white transition hover:bg-navy-hover disabled:cursor-not-allowed disabled:opacity-60"
             >
               {reportLoading ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
               {reportLoading ? t('reports.generating') : t('reports.generatePreview')}
@@ -1022,7 +1367,7 @@ export default function Reports({ token, onOpenAnalytics }) {
                 type="button"
                 onClick={() => handleExport(kind)}
                 disabled={!token || exporting !== null}
-                className="inline-flex items-center gap-2 rounded-full border border-ink bg-white px-5 py-2.5 text-sm font-medium text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-full border border-ink bg-white px-5 py-2.5 sm:flex-none text-sm font-medium text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {exporting === kind ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />}
                 {exporting === kind ? t('reports.downloading') : text}
@@ -1033,7 +1378,7 @@ export default function Reports({ token, onOpenAnalytics }) {
               type="button"
               disabled={!reportResult || reportLoading}
               onClick={() => window.alert('Email delivery will be available soon.')}
-              className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-5 py-2.5 text-sm font-medium text-body transition hover:border-line hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-line bg-white px-5 py-2.5 sm:w-auto text-sm font-medium text-body transition hover:border-line hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Mail size={15} />
               {t('reports.mailReport')}
@@ -1046,6 +1391,16 @@ export default function Reports({ token, onOpenAnalytics }) {
         </div>
       </div>
 
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title={t('reports.deleteEventTitle')}
+        message={pendingDelete ? t('reports.confirmDeleteEvent', { name: pendingDelete.name }) : ''}
+        confirmLabel={t('reports.deleteEvent')}
+        onConfirm={confirmDeleteEvent}
+        onCancel={() => { if (!eventBusy) setPendingDelete(null) }}
+        busy={eventBusy}
+      />
+
       {/* ── Report Preview ── */}
       {reportResult && (
         <ReportPreview
@@ -1056,7 +1411,7 @@ export default function Reports({ token, onOpenAnalytics }) {
 
       {/* ── Existing: Recent readings table (unchanged) ── */}
       <div className="rounded-[20px] border border-line bg-white p-4 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-semibold tracking-[-0.03em] text-ink">{t('reports.recentReadings')}</h2>
             <p className="mt-1 text-sm text-muted">{t('reports.recentReadingsDesc')}</p>
@@ -1068,7 +1423,7 @@ export default function Reports({ token, onOpenAnalytics }) {
 
         <div className="overflow-hidden rounded-2xl border border-line bg-white">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-line text-left">
+            <table className="min-w-full divide-y divide-line whitespace-nowrap text-left">
               <thead className="bg-subtle">
                 <tr>
                   {[
@@ -1109,7 +1464,7 @@ export default function Reports({ token, onOpenAnalytics }) {
       </div>
 
       {/* ── Existing: Bottom status strip (unchanged) ── */}
-      <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-line bg-subtle p-4 text-sm text-body">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-line bg-subtle p-4 text-sm text-body">
         <div className="flex items-center gap-2">
           <ArrowDownToLine size={16} className="text-muted" />
           {reportResult

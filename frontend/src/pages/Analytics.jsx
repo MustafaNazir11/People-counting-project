@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertCircle, CalendarDays, RefreshCw, Store } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { apiFetch } from '../api'
+import { apiFetch, apiPost } from '../api'
 import useSensors from '../hooks/useSensors'
 import useStores from '../hooks/useStores'
 import {
   PRESETS,
   dateKeyOf,
+  kuwaitDateKey,
   dateLabel,
   defaultRange,
   getPreviousRange,
@@ -22,6 +23,7 @@ import {
 } from '../components/analytics/DemographicsCharts'
 import DailyTrafficChart from '../components/analytics/DailyTrafficChart'
 import RegionAnalytics from '../components/analytics/RegionAnalytics'
+import TrafficDistribution from '../components/analytics/TrafficDistribution'
 
 // shortcut: age charts hidden while the sensor's age classification is unreliable (4–12 bucket); set true after validation.
 const SHOW_AGE_CHARTS = false
@@ -47,7 +49,7 @@ export default function Analytics({ token }) {
   const [draftRange, setDraftRange]     = useState(defaultRange)
   const [dateRange, setDateRange]       = useState(defaultRange)
   const [rangeError, setRangeError]     = useState('')
-  const [activePreset, setActivePreset] = useState(null)
+  const [activePreset, setActivePreset] = useState('Today')
   const [showCustom, setShowCustom]     = useState(false)
   const [readings, setReadings]         = useState([])
   const [loading, setLoading]           = useState(true)
@@ -131,9 +133,47 @@ export default function Analytics({ token }) {
     return () => controller.abort()
   }, [token, dateRange, refreshKey])
 
-  // Auto-refresh every 5 minutes
+  // Traffic distribution is aggregated server-side by the report service, so it matches the PDF exactly.
+  // The selected line is resolved to its (sensor_id, line_uuid) key, the backend's line identity.
+  const selectedLineId = useMemo(() => {
+    if (selectedLine === 'all') return ''
+    const row = readings.find((r) => lineKey(r) === selectedLine)
+    return row ? JSON.stringify({ sensor_id: row.sensor_id, line_uuid: row.line_uuid }) : ''
+  }, [readings, selectedLine])
+  const distKey = JSON.stringify({
+    start_date: dateRange.startDate,
+    end_date:   dateRange.endDate,
+    store_ids:  storeId  === 'all' ? [] : [Number(storeId)],
+    sensor_ids: sensorId === 'all' ? [] : [Number(sensorId)],
+    line_keys:  selectedLineId ? [JSON.parse(selectedLineId)] : [],
+    metrics:    ['traffic_distribution'],
+  })
+  const [distribution, setDistribution] = useState({ key: null })
+  // A weekday split needs a week or more: 7-day / 30-day / month presets, or a custom range longer than 7 days.
+  const rangeDays = Math.round((new Date(dateRange.endDate) - new Date(dateRange.startDate)) / 86400000) + 1
+  const showDistribution = ['Last 7 days', 'Last 30 days', 'This month'].includes(activePreset)
+    || (activePreset === 'Custom' && rangeDays > 7)
+
   useEffect(() => {
-    const id = setInterval(() => setRefreshKey((k) => k + 1), 5 * 60 * 1000)
+    if (!showDistribution) return
+    if (selectedLine !== 'all' && !selectedLineId) return  // line key known once readings load
+    const controller = new AbortController()
+    apiPost('/reports/preview', token, JSON.parse(distKey), { signal: controller.signal })
+      .then((rep) => {
+        const base = rep.combined ?? rep.lines?.[0]
+        setDistribution({ key: distKey, data: base?.metrics?.traffic_distribution ?? null, multi: Boolean(rep.combined) })
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') setDistribution({ key: distKey, error: err.message || 'Could not load traffic distribution.' })
+      })
+    return () => controller.abort()
+  }, [token, distKey, showDistribution, selectedLine, selectedLineId, refreshKey])
+  // Results for other filters are never shown; a same-filter refresh keeps the current figures.
+  const distributionReady = distribution.key === distKey
+
+  // Auto-refresh every minute (the sensor posts about once a minute)
+  useEffect(() => {
+    const id = setInterval(() => setRefreshKey((k) => k + 1), 60 * 1000)
     return () => clearInterval(id)
   }, [])
 
@@ -164,6 +204,7 @@ export default function Analytics({ token }) {
 
   const filteredReadings = useMemo(
     () => readings.filter((row) =>
+      !row.is_correction &&  // synthetic midnight-reset exits, excluded like in reports
       (storeId      === 'all' || String(row.store_id)  === storeId) &&
       (sensorId     === 'all' || String(row.sensor_id) === sensorId) &&
       (selectedLine === 'all' || lineKey(row)          === selectedLine),
@@ -189,7 +230,7 @@ export default function Analytics({ token }) {
 
   const totals = useMemo(() => {
     let individualIn = 0, maleIn = 0, femaleIn = 0
-    let individualOut = 0, maleOut = 0, femaleOut = 0
+    let individualOut = 0, maleOut = 0
     let groupIn = 0, groupOut = 0, childrenIn = 0, childrenOut = 0
     const ageDist = new Array(8).fill(0)
 
@@ -199,7 +240,6 @@ export default function Analytics({ token }) {
       femaleIn      += Number(row.female_in       ?? 0)
       individualOut += Number(row.individuals_out ?? 0)
       maleOut       += Number(row.male_out        ?? 0)
-      femaleOut     += Number(row.female_out      ?? 0)
       groupIn       += Number(row.group_in        ?? 0)
       groupOut      += Number(row.group_out       ?? 0)
       childrenIn    += Number(row.children_in     ?? 0)
@@ -211,13 +251,16 @@ export default function Analytics({ token }) {
 
     const femaleInTotal = femaleIn + Math.max(0, individualIn - maleIn - femaleIn)
     // Exits can never exceed entries; sensor miscounts would otherwise show impossible numbers.
+    // Male + female exits must add up to the exit total, as they do for entries.
+    const totalOut = Math.min(individualOut, individualIn)
+    const maleOutShown = Math.max(totalOut - femaleInTotal, Math.min(maleOut, maleIn, totalOut))
     return {
       totalIn: individualIn,
       maleIn,
       femaleIn: femaleInTotal,
-      totalOut: Math.min(individualOut, individualIn),
-      maleOut: Math.min(maleOut, maleIn),
-      femaleOut: Math.min(femaleOut + Math.max(0, individualOut - maleOut - femaleOut), femaleInTotal),
+      totalOut,
+      maleOut: maleOutShown,
+      femaleOut: totalOut - maleOutShown,
       groupIn, groupOut: Math.min(groupOut, groupIn),
       childrenIn, childrenOut: Math.min(childrenOut, childrenIn), ageDist,
     }
@@ -269,11 +312,8 @@ export default function Analytics({ token }) {
   }, [selectedReadings, stores])
 
   const occupancy = useMemo(() => {
-    const todayUTC = new Date().toISOString().slice(0, 10)
-    const todayRows = selectedReadings.filter((row) => {
-      const ts = row.recorded_at || row.received_at
-      return ts && ts.slice(0, 10) === todayUTC
-    })
+    const today = kuwaitDateKey(new Date())
+    const todayRows = selectedReadings.filter((row) => dateKeyOf(row) === today)
     if (!todayRows.length) return { total: null, updatedAt: null }
     const net = todayRows.reduce((sum, row) =>
       sum + Number(row.individuals_in ?? 0) - Number(row.individuals_out ?? 0), 0)
@@ -336,7 +376,7 @@ export default function Analytics({ token }) {
       {/* Header */}
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[32px] font-medium leading-10 text-ink">{t('analytics.title')}</h1>
+          <h1 className="text-2xl font-medium leading-9 sm:text-[32px] sm:leading-10 text-ink">{t('analytics.title')}</h1>
           <p className="mt-1 text-sm text-muted">{t('analytics.subtitle')}</p>
         </div>
         <div className="flex items-center gap-2 rounded-full border border-line bg-white px-3 py-2 text-sm text-body">
@@ -443,6 +483,7 @@ export default function Analytics({ token }) {
         loading={loading}
         totals={totals}
         previousTotals={previousTotals}
+        previousRange={previousRange}
         occupancyLoading={loading}
         occupancyError={loadError}
         occupancy={occupancy}
@@ -457,6 +498,12 @@ export default function Analytics({ token }) {
           startDate={dateRange.startDate}
           endDate={dateRange.endDate}
         />
+        {showDistribution && <TrafficDistribution
+          data={distributionReady ? distribution.data : null}
+          multi={distributionReady && distribution.multi}
+          error={distributionReady ? distribution.error : ''}
+          loading={!distributionReady}
+        />}
         <StoreComparisonChart data={storeComparisonData} loading={loading} />
       </section>
 

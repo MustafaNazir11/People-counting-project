@@ -1,4 +1,4 @@
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import logging
 import secrets
@@ -24,6 +24,8 @@ from app.services.vs125_service import (
     ingest_region_report
 )
 from app.services.midnight_reset import run_midnight_reset
+# Dates are Kuwait calendar days, matching reports.
+from app.services.report_analytics import _utc_bound
 
 router = APIRouter(prefix="/sensors/vs125", tags=["VS125"])
 logger = logging.getLogger(__name__)
@@ -427,17 +429,9 @@ async def get_vs125_readings(
             SensorLineReading.sensor_id == sensor_id
         )
     if start_date is not None:
-        start_at = datetime.combine(
-            start_date, time.min, tzinfo=timezone.utc
-        )
-        query = query.where(SensorLineReading.recorded_at >= start_at)
+        query = query.where(SensorLineReading.recorded_at >= _utc_bound(start_date))
     if end_date is not None:
-        end_at = datetime.combine(
-            end_date + timedelta(days=1),
-            time.min,
-            tzinfo=timezone.utc,
-        )
-        query = query.where(SensorLineReading.recorded_at < end_at)
+        query = query.where(SensorLineReading.recorded_at < _utc_bound(end_date + timedelta(days=1)))
 
     # Stable ascending order prevents new reports from shifting earlier pages.
     query = query.order_by(
@@ -541,8 +535,8 @@ async def get_vs125_region_summary(
             Store.organization_id == current_user["organization_id"],
             Store.is_active.is_(True),
             Sensor.is_enabled.is_(True),
-            R.recorded_at >= datetime.combine(start_date, time.min, tzinfo=timezone.utc),
-            R.recorded_at < datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=timezone.utc),
+            R.recorded_at >= _utc_bound(start_date),
+            R.recorded_at < _utc_bound(end_date + timedelta(days=1)),
         )
         # stores.id is the PK, so Postgres allows selecting Store.name without grouping by it.
         .group_by(Store.id, R.sensor_id, R.region_uuid)

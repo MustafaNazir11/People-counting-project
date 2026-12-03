@@ -636,6 +636,7 @@ async def create_sensor(
         raw_token = generate_ingest_token()
         credential = SensorIngestCredential(
             sensor_id=sensor.id,
+            serial_number=sensor.serial_number,
             token_hash=hash_ingest_token(raw_token),
         )
 

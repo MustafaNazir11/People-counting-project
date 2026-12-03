@@ -7,6 +7,7 @@ import Analytics from './pages/Analytics'
 import { loginManager } from './api'
 import Sensors from './pages/Sensors'
 import Reports from './pages/Reports'
+import Comparison from './pages/Comparison'
 
 
 function readStoredUser() {
@@ -88,6 +89,8 @@ export default function App() {
         <Stores token={auth.token} />
       ) : activePage === 'Sensors' ? (
         <Sensors token={auth.token} />
+      ) : activePage === 'Comparison' ? (
+        <Comparison token={auth.token} />
       ) : activePage === 'Reports' ? (
         <Reports token={auth.token} onOpenAnalytics={() => setActivePage('Analytics')} />
       ) : (

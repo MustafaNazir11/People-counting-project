@@ -13,9 +13,9 @@ export default function Login({ onLogin, error, loading }) {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10">
-      <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="mb-8 flex flex-col items-center text-center">
+    <main className="flex min-h-dvh items-center justify-center px-4 py-8 sm:py-10">
+      <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <div className="mb-6 flex flex-col items-center text-center sm:mb-8">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 text-white">
             <Store size={27} />
           </div>
@@ -38,7 +38,7 @@ export default function Login({ onLogin, error, loading }) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="manager@example.com"
-              className="w-full rounded-lg border border-slate-300 px-3 py-3 text-sm outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-200"
+              className="w-full rounded-lg border border-slate-300 px-3 py-3 text-base outline-none sm:text-sm focus:border-slate-900 focus:ring-2 focus:ring-slate-200"
             />
           </div>
 
@@ -55,13 +55,13 @@ export default function Login({ onLogin, error, loading }) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full rounded-lg border border-slate-300 px-3 py-3 pr-11 text-sm outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-200"
+                className="w-full rounded-lg border border-slate-300 px-3 py-3 pr-12 text-base outline-none sm:text-sm focus:border-slate-900 focus:ring-2 focus:ring-slate-200"
               />
               <button
                 type="button"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
                 onClick={() => setShowPassword((value) => !value)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-2 text-slate-500"
               >
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>

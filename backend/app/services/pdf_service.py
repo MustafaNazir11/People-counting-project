@@ -156,8 +156,83 @@ def visible_weeks(r: dict, m: dict) -> list:
     return out
 
 
+DAY_NAMES = {  # keyed by report_analytics.DAY_KEYS
+    "en": {"monday": "Monday", "tuesday": "Tuesday", "wednesday": "Wednesday", "thursday": "Thursday",
+           "friday": "Friday", "saturday": "Saturday", "sunday": "Sunday", "weekdays": "Weekdays", "weekend": "Weekend"},
+    "ar": {"monday": "الاثنين", "tuesday": "الثلاثاء", "wednesday": "الأربعاء", "thursday": "الخميس",
+           "friday": "الجمعة", "saturday": "السبت", "sunday": "الأحد", "weekdays": "أيام الأسبوع", "weekend": "عطلة نهاية الأسبوع"},
+}
+# Mirror DAY_COLORS / WEEKPART_COLORS in frontend analyticsHelpers.js so a weekday has one colour everywhere.
+DAY_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]
+WEEKPART_COLORS = ["#17263C", "#C6A15B"]
+
+
+def show_distribution(r: dict) -> bool:
+    """Same rule as the Analytics page for custom dates: a weekday split needs more than 7 days."""
+    return (date.fromisoformat(r["end_date"]) - date.fromisoformat(r["start_date"])).days + 1 > 7
+
+
+def distribution_insights(td: dict, lang: str) -> list[str]:
+    """Data-driven sentences for the traffic distribution; ties are reported as ties."""
+    if not td or not td["total_entries"]:
+        return []
+    ar, n = lang == "ar", DAY_NAMES[lang]
+    wd, we = td["weekday_weekend"]
+    days = "، ".join(n[d] for d in td["weekend_days"]) if ar else ", ".join(n[d] for d in td["weekend_days"])
+    out = []
+    if wd["entries"] == we["entries"]:
+        out.append("تساوت حصة أيام الأسبوع وعطلة نهاية الأسبوع من الدخول المسجل." if ar else
+                   "Weekdays and weekend days had equal shares of recorded entries.")
+    else:
+        top = wd if wd["entries"] > we["entries"] else we
+        out.append(f"معظم الدخول المسجل كان في {n[top['key']]} ({fmt_pct(top['percentage'])})." if ar else
+                   f"Most recorded entries occurred on {n[top['key']].lower()} ({fmt_pct(top['percentage'])}).")
+    out.append(f"شكّلت أيام عطلة نهاية الأسبوع ({days}) {fmt_pct(we['percentage'])} من الدخول المسجل." if ar else
+               f"Weekend days ({days}) accounted for {fmt_pct(we['percentage'])} of recorded entries.")
+    peak = max(d["entries"] for d in td["day_of_week"])
+    tied = [n[d["key"]] for d in td["day_of_week"] if d["entries"] == peak]
+    pct = fmt_pct(td["day_of_week"][[d["entries"] for d in td["day_of_week"]].index(peak)]["percentage"])
+    if len(tied) == 1:
+        out.append(f"سجّل يوم {tied[0]} أكبر حصة من الدخول خلال هذه الفترة ({pct})." if ar else
+                   f"{tied[0]} had the largest share of entries during this period ({pct}).")
+    else:
+        out.append(f"تعادلت الأيام التالية في أكبر حصة من الدخول ({pct} لكل منها): {'، '.join(tied)}." if ar else
+                   f"{', '.join(tied[:-1])} and {tied[-1]} were tied for the largest share of entries ({pct} each).")
+    return out
+
+
 def insights(report: dict, lang: str) -> list[str]:
-    """Calculated facts only; never explanations."""
+    """Calculated facts only; never explanations. Zone facts are listed after line facts, never merged."""
+    return _line_insights(report, lang) + zone_insights(report, lang)
+
+
+def zone_insights(report: dict, lang: str) -> list[str]:
+    zones = [z for z in report.get("zones") or [] if z["metrics"]["readings"]]
+    if not zones:
+        return []
+    ar, out = lang == "ar", []
+    total = sum(z["metrics"]["visits"] for z in zones)
+    out.append(f"زيارات المناطق (جلسات مكوث): {fmt_num(total)} عبر {len(zones)} منطقة." if ar else
+               f"Zone visits (dwell sessions): {fmt_num(total)} across {len(zones)} zone{'s' if len(zones) != 1 else ''}.")
+    if len(zones) > 1 and total:
+        top = max(z["metrics"]["visits"] for z in zones)
+        tied = [z["region_name"] for z in zones if z["metrics"]["visits"] == top]
+        if len(tied) == 1:
+            out.append(f"المنطقة الأكثر زيارة: {tied[0]} ({fmt_num(top)} زيارة)." if ar else
+                       f"Busiest zone by visits: {tied[0]} ({fmt_num(top)} visits).")
+        else:
+            out.append(f"تعادلت المناطق في عدد الزيارات ({fmt_num(top)}): {'، '.join(tied)}." if ar else
+                       f"Zones tied for the most visits ({fmt_num(top)}): {', '.join(tied)}.")
+    peak = max((z for z in zones if z["metrics"]["peak_occupancy"]), key=lambda z: z["metrics"]["peak_occupancy"], default=None)
+    if peak:
+        pm = peak["metrics"]
+        when = fmt_datetime(pm["peak_occupancy_at"], lang)
+        out.append(f"أعلى إشغال: {fmt_num(pm['peak_occupancy'])} أشخاص في {peak['region_name']} ({when})." if ar else
+                   f"Highest occupancy: {fmt_num(pm['peak_occupancy'])} people at once in {peak['region_name']} ({when}).")
+    return out
+
+
+def _line_insights(report: dict, lang: str) -> list[str]:
     ar, t = lang == "ar", TEXT[lang]
     if not report["lines"]:
         return [t["no_lines"]]
@@ -214,6 +289,8 @@ def insights(report: dict, lang: str) -> list[str]:
         else:
             out.append(f"تغيّر عدد الداخلين بنسبة {g:+}% مقارنة بالفترة السابقة ({prev})." if ar else
                        f"People in changed by {g:+}% compared with the previous period ({prev}).")
+    if "traffic_distribution" in sel and show_distribution(report):
+        out += distribution_insights(m.get("traffic_distribution"), lang)
     if {"exits", "in_vs_out"} & sel and "exits" in m:
         out.append(f"عدد الخارجين المسجل: {fmt_num(m['exits'])}." if ar else f"People out recorded: {fmt_num(m['exits'])}.")
     return out
@@ -245,7 +322,8 @@ V = {
         "avg_unit": "Visitors per active hour", "visitors_recorded": "{n} visitors recorded",
         "people": "people", "lines": "Total Lines", "total": "Total Line Entries",
         "not_unique": "not unique visitors", "busiest_line": "Busiest line",
-        "when": "When do people visit?", "by_hour": "Visitors by hour", "by_day": "Visitor History Report By Days",
+        "when": "Visitor analysis details", "by_hour": "Visitors by hour",
+        "axis_hour": "Hour of day (Kuwait time)", "axis_visitors": "Visitors", "by_day": "Visitor History Report By Days",
         "by_week": "Visitor History by Weeks", "week_n": "Week {i}", "total_visitors": "Total Visitors",
         "who": "Demographic Report", "male": "Male", "female": "Female / Unclassified",
         "female_note": "Female / Unclassified includes visitors the sensor could not confidently classify.",
@@ -262,6 +340,20 @@ V = {
         "line_n": "Line {i} of {n}", "generated": "Generated", "page": "Page",
         "period_label": "Reporting period", "downloaded_by": "Downloaded by",
         "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+        "distribution": "Traffic Distribution", "weekday_weekend": "Weekdays vs Weekend",
+        "by_dow": "Traffic by Day of Week", "share_note": "Share of People In for the selected period, Kuwait time",
+        "share_note_multi": "Share of total line entries (one person may be counted on more than one line), Kuwait time",
+        "zones_title": "Zone Analysis", "zone_visits": "Zone Visits", "dwell_sessions": "dwell sessions",
+        "avg_daily_visits": "Avg Daily Zone Visits", "per_day": "zone visits per day", "peak_occ": "Peak Occupancy",
+        "at_once": "people in the zone at once", "busiest_zone_hour": "Busiest Hour", "by_visits": "by zone visits",
+        "zone_compare": "Zone Comparison", "zone": "Zone", "share": "Share", "peak_at": "Peak occupancy at",
+        "avg_dwell": "Avg dwell", "zone_hourly": "Hourly zone activity", "zone_hourly_sub": "Zone visits by hour of day, Kuwait time",
+        "zone_daily": "Daily zone visits", "occ_trend": "Occupancy trend", "occ_trend_sub": "Daily peak occupancy (people at once)",
+        "avg_occ_na": "Average occupancy: not available. Empty periods are not recorded, so it cannot be calculated without estimating.",
+        "zone_note": "Zone visits are dwell sessions: one person can create several, so they are not people counts and are not added to line entries.",
+        "no_zone_data": "No zone readings in this period.", "zones_n": "{n} zones", "busiest_zone": "Busiest zone",
+        "howto": "Calendar Guide", "howto_nums": "<b>Top:</b> Date <span class=\"sep\">|</span> <b>Bottom:</b> Visitors (entries)",
+        "howto_colour": "<b>Light:</b> Low traffic → <b>Dark:</b> High traffic",
     },
     "ar": {
         "brand": "People Counting", "report": "تقرير الزوار", "highlights_month": "أبرز أرقام الشهر",
@@ -271,7 +363,8 @@ V = {
         "avg_unit": "زائر لكل ساعة نشطة", "visitors_recorded": "عدد الزوار المسجلين: {n}",
         "people": "شخص", "lines": "إجمالي الخطوط", "total": "إجمالي الدخول عبر الخطوط",
         "not_unique": "ليسوا زواراً فريدين", "busiest_line": "الخط الأكثر ازدحاماً",
-        "when": "متى يأتي الزوار؟", "by_hour": "الزوار حسب الساعة", "by_day": "سجل الزوار حسب الأيام",
+        "when": "تفاصيل تحليل الزوار", "by_hour": "الزوار حسب الساعة",
+        "axis_hour": "ساعة اليوم (بتوقيت الكويت)", "axis_visitors": "الزوار", "by_day": "سجل الزوار حسب الأيام",
         "by_week": "سجل الزوار حسب الأسابيع", "week_n": "الأسبوع {i}", "total_visitors": "إجمالي الزوار",
         "who": "التقرير الديموغرافي", "male": "ذكور", "female": "إناث / غير مصنفين",
         "female_note": "تشمل فئة الإناث / غير المصنفين الزوار الذين لم يتمكن المستشعر من تصنيفهم بثقة.",
@@ -288,6 +381,20 @@ V = {
         "line_n": "الخط {i} من {n}", "generated": "تاريخ الإنشاء", "page": "صفحة",
         "period_label": "فترة التقرير", "downloaded_by": "تم التنزيل بواسطة",
         "weekdays": ["أحد", "إثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"],
+        "distribution": "توزيع الحركة", "weekday_weekend": "أيام الأسبوع مقابل عطلة نهاية الأسبوع",
+        "by_dow": "الحركة حسب أيام الأسبوع", "share_note": "النسبة من الداخلين خلال الفترة المحددة، بتوقيت الكويت",
+        "share_note_multi": "النسبة من إجمالي الدخول عبر الخطوط (قد يُحتسب الشخص الواحد على أكثر من خط)، بتوقيت الكويت",
+        "zones_title": "تحليل المناطق", "zone_visits": "زيارات المناطق", "dwell_sessions": "جلسات مكوث",
+        "avg_daily_visits": "متوسط الزيارات اليومية", "per_day": "زيارة للمناطق يومياً", "peak_occ": "ذروة الإشغال",
+        "at_once": "شخص في المنطقة في وقت واحد", "busiest_zone_hour": "أكثر ساعة نشاطاً", "by_visits": "حسب زيارات المناطق",
+        "zone_compare": "مقارنة المناطق", "zone": "المنطقة", "share": "النسبة", "peak_at": "وقت ذروة الإشغال",
+        "avg_dwell": "متوسط المكوث", "zone_hourly": "نشاط المناطق بالساعة", "zone_hourly_sub": "زيارات المناطق حسب ساعة اليوم، بتوقيت الكويت",
+        "zone_daily": "زيارات المناطق اليومية", "occ_trend": "اتجاه الإشغال", "occ_trend_sub": "ذروة الإشغال اليومية (أشخاص في وقت واحد)",
+        "avg_occ_na": "متوسط الإشغال: غير متاح. لا تُسجَّل الفترات الخالية، لذلك لا يمكن حسابه دون تقدير.",
+        "zone_note": "زيارات المناطق هي جلسات مكوث: قد يُنشئ الشخص الواحد أكثر من جلسة، لذلك لا تمثل عدد أشخاص ولا تُضاف إلى الدخول عبر الخطوط.",
+        "no_zone_data": "لا توجد قراءات للمناطق في هذه الفترة.", "zones_n": "{n} مناطق", "busiest_zone": "المنطقة الأكثر نشاطاً",
+        "howto": "دليل التقويم", "howto_nums": "<b>الأعلى:</b> التاريخ <span class=\"sep\">|</span> <b>الأسفل:</b> الزوار (الداخلون)",
+        "howto_colour": "<b>فاتح:</b> حركة منخفضة ← <b>داكن:</b> حركة مرتفعة",
     },
 }
 
@@ -337,6 +444,7 @@ def icon(name: str, color: str = INK, size: int = 18) -> Markup:
         "out": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
         "trophy": '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
         "info": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+        "pin": '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
         "up": '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
         "down": '<polyline points="22 17 13.5 8.5 8.5 13.5 2 7"/><polyline points="16 17 22 17 22 11"/>',
     }
@@ -420,12 +528,12 @@ def pictogram(male: int, female: int, lang: str) -> Markup:
     return Markup("".join(out))
 
 
-def bars(values, labels, color, width=680, height=180) -> Markup:
+def bars(values, labels, color, width=680, height=180, x_title="", y_title="", min_max=0) -> Markup:
     """Column chart: peak column solid with its value; others lighter, no per-bar numbers."""
     n = max(len(values), 1)
-    left, right, top, bottom = 30, 4, 26, 22
+    left, right, top, bottom = 30 + (14 if y_title else 0), 4, 26, 22 + (16 if x_title else 0)
     pw, ph = width - left - right, height - top - bottom
-    vmax, step = _nice_max(max(values, default=0))
+    vmax, step = _nice_max(max(max(values, default=0), min_max))
     peak = max(values, default=0)
     peak_i = values.index(peak) if peak else -1
     out = [f'<svg viewBox="0 0 {width} {height}" width="100%" direction="ltr" {_SVG_FONT} font-size="10">']
@@ -444,10 +552,136 @@ def bars(values, labels, color, width=680, height=180) -> Markup:
         if is_peak:
             out.append(f'<text x="{x + bw / 2:.1f}" y="{top + ph - bh - 7:.1f}" text-anchor="middle" font-size="12" font-weight="700" fill="{INK}">{fmt_num(v)}</text>')
         if lab:
-            out.append(f'<text x="{x + bw / 2:.1f}" y="{height - 6}" text-anchor="middle" fill="{INK if is_peak else MUTED}" '
+            out.append(f'<text x="{x + bw / 2:.1f}" y="{top + ph + 16}" text-anchor="middle" fill="{INK if is_peak else MUTED}" '
                        f'font-weight="{600 if is_peak else 400}">{escape(lab)}</text>')
+    if x_title:
+        out.append(f'<text x="{left + pw / 2:.1f}" y="{height - 3}" text-anchor="middle" font-size="9.5" font-weight="600" fill="{MUTED}">{escape(x_title)}</text>')
+    if y_title:
+        out.append(f'<text transform="translate(10 {top + ph / 2:.1f}) rotate(-90)" text-anchor="middle" font-size="9.5" font-weight="600" fill="{MUTED}">{escape(y_title)}</text>')
     out.append("</svg>")
     return Markup("".join(out))
+
+
+def donut(items: list[dict], colors: list[str], total_label: str, size: int = 150) -> Markup:
+    """Donut of entry shares; a 2px white gap separates slices. Percentages live in the HTML legend."""
+    total = sum(i["entries"] for i in items)
+    c, R, r = 60, 56, 36
+    pt = lambda a, rad: (c + rad * math.sin(a), c - rad * math.cos(a))
+    out = [f'<svg viewBox="0 0 120 120" width="{size}" height="{size}" direction="ltr" {_SVG_FONT}>']
+    if not total:
+        out.append(f'<circle cx="{c}" cy="{c}" r="{(R + r) / 2}" fill="none" stroke="{RULE}" stroke-width="{R - r}"/>')
+    a0 = 0.0
+    for it, col in zip(items, colors):
+        if not total or not it["entries"]:
+            continue
+        frac = it["entries"] / total
+        if frac > 0.9999:
+            out.append(f'<circle cx="{c}" cy="{c}" r="{(R + r) / 2}" fill="none" stroke="{col}" stroke-width="{R - r}"/>')
+            break
+        a1 = a0 + 2 * math.pi * frac
+        big = 1 if frac > 0.5 else 0
+        (x0, y0), (x1, y1), (x2, y2), (x3, y3) = pt(a0, R), pt(a1, R), pt(a1, r), pt(a0, r)
+        out.append(f'<path d="M{x0:.2f},{y0:.2f} A{R},{R} 0 {big} 1 {x1:.2f},{y1:.2f} L{x2:.2f},{y2:.2f} '
+                   f'A{r},{r} 0 {big} 0 {x3:.2f},{y3:.2f} Z" fill="{col}" stroke="#fff" stroke-width="1.5"/>')
+        a0 = a1
+    out.append(f'<text x="{c}" y="{c + 2}" text-anchor="middle" font-size="15" font-weight="700" fill="{INK}">{fmt_num(total)}</text>'
+               f'<text x="{c}" y="{c + 14}" text-anchor="middle" font-size="7.5" fill="{MUTED}">{escape(total_label)}</text></svg>')
+    return Markup("".join(out))
+
+
+ZONE_COLORS = ["#0F8B8D", "#7A4FB5", "#B7791F", "#475569"]  # zone 1..4, then repeats; distinct from line colours
+
+
+def zone_color(i: int) -> str:
+    return ZONE_COLORS[i % len(ZONE_COLORS)]
+
+
+def fmt_dur(sec, lang: str = "en") -> str:
+    if sec is None:
+        return "–"
+    m, s_ = ("د", "ث") if lang == "ar" else ("min", "s")
+    return f"{sec // 60} {m} {sec % 60} {s_}" if sec >= 60 else f"{sec} {s_}"
+
+
+def short_dt(iso: str | None, lang: str) -> str:
+    """'1 Dec, 15:24' (Kuwait wall-clock)."""
+    return f"{day_month(iso, lang)}, {iso[11:16]}" if iso else "–"
+
+
+def zone_summary(r: dict) -> dict:
+    """Across the selected zones: visits add up (all are dwell sessions); occupancy never does (different moments)."""
+    zones = r["zones"]
+    total = sum(z["metrics"]["visits"] for z in zones)
+    avgs = [z["metrics"]["avg_daily_visits"] for z in zones if z["metrics"]["avg_daily_visits"] is not None]
+    hourly = [sum(z["metrics"]["hourly"][h]["visits"] for z in zones) for h in range(24)]
+    days = visible_days(r, zones[0]["metrics"])
+    daily = [sum(next(d["visits"] for d in z["metrics"]["daily"] if d["date"] == day["date"]) for z in zones) for day in days]
+    peak = max((z for z in zones if z["metrics"]["peak_occupancy"]), key=lambda z: z["metrics"]["peak_occupancy"], default=None)
+    top_v = max((z["metrics"]["visits"] for z in zones), default=0)
+    return {
+        "visits": total,
+        "avg_daily": round(sum(avgs), 1) if avgs else None,
+        "peak": peak,
+        "busiest_hour": hourly.index(max(hourly)) if total else None,
+        "busiest_hour_visits": max(hourly),
+        "hourly": hourly,
+        "days": days,
+        "daily": daily,
+        "busiest": [z["region_name"] for z in zones if top_v and z["metrics"]["visits"] == top_v],
+        "has_data": any(z["metrics"]["readings"] for z in zones),
+    }
+
+
+def zone_hour_bars(hourly: list[int], lang: str, color: str, height: int = 170) -> Markup | None:
+    active = [h for h, v in enumerate(hourly) if v]
+    if not active:
+        return None
+    hrs = range(min(active), max(active) + 1)
+    every = 1 if len(hrs) <= 12 else 2
+    v = V[lang]
+    return bars([hourly[h] for h in hrs], [hour12(h, lang) if i % every == 0 else "" for i, h in enumerate(hrs)],
+                color, height=height, x_title=v["axis_hour"], y_title=v["zone_visits"])
+
+
+def zone_hour_grid(r: dict, lang: str) -> Markup | None:
+    """Zone x hour heat grid of zone visits, each row shaded against its own zone's busiest hour."""
+    zones = r["zones"]
+    active = [h for h in range(24) if any(z["metrics"]["hourly"][h]["visits"] for z in zones)]
+    if not active:
+        return None
+    hrs = list(range(min(active), max(active) + 1))
+    name_w, ch, gap, head = 130, 26, 3, 18
+    cw = (680 - name_w) / len(hrs)  # fill the card width so text scales like the other charts
+    W, H = name_w + len(hrs) * cw, head + len(zones) * (ch + gap)
+    rtl = lang == "ar"
+    colx = lambda i: (W - name_w - (i + 1) * cw) if rtl else name_w + i * cw
+    out = [f'<svg viewBox="0 0 {W:.0f} {H}" width="100%" direction="ltr" {_SVG_FONT} font-size="9">']
+    for i, h in enumerate(hrs):
+        if len(hrs) <= 12 or i % 2 == 0:
+            out.append(f'<text x="{colx(i) + cw / 2:.1f}" y="11" text-anchor="middle" fill="{MUTED}">{escape(hour12(h, lang))}</text>')
+    for zi, z in enumerate(zones):
+        y = head + zi * (ch + gap)
+        row = [z["metrics"]["hourly"][h]["visits"] for h in hrs]
+        mx = max(row)
+        out.append(f'<text x="{W - 4 if rtl else 4}" y="{y + ch / 2 + 3.5:.1f}" text-anchor="{"end" if rtl else "start"}" '
+                   f'font-size="10" font-weight="600" fill="{INK}">{escape(z["region_name"][:20])}</text>')
+        for i, val in enumerate(row):
+            x = colx(i)
+            lvl = 0 if not val else 1 + min(3, int(4 * val / mx - 1e-9))
+            out.append(f'<rect x="{x + 1:.1f}" y="{y}" width="{cw - 2:.1f}" height="{ch}" rx="3" fill="{zone_color(zi)}" '
+                       f'fill-opacity="{HEAT_OPACITY[lvl] if val else 0.05}"/>')
+            if val:
+                out.append(f'<text x="{x + cw / 2:.1f}" y="{y + ch / 2 + 3.5:.1f}" text-anchor="middle" font-size="9" '
+                           f'font-weight="600" fill="{"#fff" if lvl >= 3 else INK}">{fmt_num(val)}</text>')
+    out.append("</svg>")
+    return Markup("".join(out))
+
+
+def zone_day_bars(values: list, days: list, lang: str, color: str, height: int = 150, width: int = 680,
+                  min_max: int = 0) -> Markup:
+    every = max(1, math.ceil(len(days) / (15 if width >= 680 else 7)))
+    labels = [day_month(d["date"], lang) if i % every == 0 else "" for i, d in enumerate(days)]
+    return bars([v or 0 for v in values], labels, color, width=width, height=height, min_max=min_max)
 
 
 def hour_bars(m: dict, lang: str, color: str, height: int = 190) -> Markup | None:
@@ -457,7 +691,8 @@ def hour_bars(m: dict, lang: str, color: str, height: int = 190) -> Markup | Non
     rows = m["hourly"][min(active): max(active) + 1]
     every = 1 if len(rows) <= 12 else 2
     labels = [hour12(h["hour"], lang) if i % every == 0 else "" for i, h in enumerate(rows)]
-    return bars([h["entries"] for h in rows], labels, color, height=height)
+    v = V[lang]
+    return bars([h["entries"] for h in rows], labels, color, height=height, x_title=v["axis_hour"], y_title=v["axis_visitors"])
 
 
 def heat_months(r: dict) -> list[tuple[int, int]] | None:
@@ -491,13 +726,17 @@ def month_grid(y: int, mo: int, r: dict, m: dict, lang: str, color: str, cell: i
            f'<text x="{W / 2}" y="14" text-anchor="middle" font-size="11" font-weight="600" fill="{INK}">{escape(month_name)} {y}</text>']
     for c, wd in enumerate(V[lang]["weekdays"]):
         out.append(f'<text x="{colx(c) + cell / 2:.1f}" y="{title + 10}" text-anchor="middle" font-size="7.5" fill="{MUTED}">{escape(wd)}</text>')
-    fs = max(8, cell * 0.3)
+    fs = max(8, cell * 0.3)  # date alone (no visitors / outside the period)
+    dfs, cfs = max(9, cell * 0.36), max(6, cell * 0.2)  # date (dominant) over visitor count (secondary)
     for d in range(1, ndays + 1):
         iso = date(y, mo, d).isoformat()
         pos = col0 + d - 1
         x, yy = colx(pos % 7), title + head + (pos // 7) * (cell + gap)
         cx, cy = x + cell / 2, yy + cell / 2 + fs * 0.36
         txt = lambda fill, w=400: f'<text x="{cx:.1f}" y="{cy:.1f}" text-anchor="middle" font-size="{fs:.1f}" font-weight="{w}" fill="{fill}">{d}</text>'
+        # Days with visitors: large bold date above, smaller visitor count below.
+        two = lambda fill, w: (f'<text x="{cx:.1f}" y="{yy + cell * 0.47:.1f}" text-anchor="middle" font-size="{dfs:.1f}" font-weight="700" fill="{fill}">{d}</text>'
+                               f'<text x="{cx:.1f}" y="{yy + cell * 0.82:.1f}" text-anchor="middle" font-size="{cfs:.1f}" font-weight="{w}" fill="{fill}" fill-opacity=".85">{fmt_num(v)}</text>')
         if iso < start or iso > end:
             out.append(txt("#D5DCE5"))
         elif iso > today:
@@ -509,12 +748,26 @@ def month_grid(y: int, mo: int, r: dict, m: dict, lang: str, color: str, cell: i
             else:
                 v = rec["entries"]
                 lvl = 0 if not v else 1 + min(3, int(4 * v / maxv - 1e-9))
+                fill = "#fff" if lvl >= 3 else INK
                 out.append(f'<rect x="{x}" y="{yy}" width="{cell}" height="{cell}" rx="5" fill="{color}" fill-opacity="{HEAT_OPACITY[lvl]}"/>'
-                           + txt("#fff" if lvl >= 3 else INK, 600 if iso == busiest else 400))
+                           + (two(fill, 700 if iso == busiest else 500) if v else txt(fill)))
             if iso == busiest:
                 out.append(f'<rect x="{x - 3}" y="{yy - 3}" width="{cell + 6}" height="{cell + 6}" rx="7" fill="none" stroke="{LINE_COLORS[3]}" stroke-width="2.5"/>')
     out.append("</svg>")
     return Markup("".join(out))
+
+
+def heat_key(color: str, lang: str) -> Markup:
+    """One-row 'Calendar Guide': sample cell, what its two numbers mean, and the shade ramp."""
+    v = V[lang]  # howto strings are trusted constants with <b>/<span> markup
+    cell = (f'<svg viewBox="0 0 44 44" width="26" height="26" direction="ltr" {_SVG_FONT}>'
+            f'<rect x="1" y="1" width="42" height="42" rx="6" fill="{color}" fill-opacity="{HEAT_OPACITY[2]}"/>'
+            f'<text x="22" y="22" text-anchor="middle" font-size="18" font-weight="700" fill="{INK}">15</text>'
+            f'<text x="22" y="37" text-anchor="middle" font-size="10" font-weight="500" fill="{INK}" fill-opacity=".85">128</text></svg>')
+    ramp = "".join(f'<i style="background:{color};opacity:{o}"></i>' for o in HEAT_OPACITY)
+    return Markup(f'<div class="howto"><span class="howto-t">{escape(v["howto"])}</span>{cell}'
+                  f'<span>{v["howto_nums"]}</span><span class="howto-c"><span class="ramp">{ramp}</span>'
+                  f'<span>{v["howto_colour"]}</span></span></div>')
 
 
 def heat_legend(color: str, lang: str) -> Markup:
@@ -551,9 +804,11 @@ def font_css() -> str:
 _env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape(["html"]))
 _env.globals.update(
     fmt_num=fmt_num, fmt_pct=fmt_pct, fmt_growth=fmt_growth, fmt_date=fmt_date, fmt_datetime=fmt_datetime,
-    visible_weeks=visible_weeks, icon=icon, clock=clock, calendar_page=calendar_page, pictogram=pictogram,
+    visible_weeks=visible_weeks, visible_days=visible_days, icon=icon, clock=clock, calendar_page=calendar_page, pictogram=pictogram,
     people_illustration=people_illustration, hour_bars=hour_bars, heat_months=heat_months, month_grid=month_grid,
-    heat_legend=heat_legend, day_bars=day_bars, line_color=line_color, hour12=hour12, hour_range=hour_range,
+    heat_legend=heat_legend, heat_key=heat_key, zone_color=zone_color, fmt_dur=fmt_dur, short_dt=short_dt, zone_summary=zone_summary,
+    zone_hour_bars=zone_hour_bars, zone_hour_grid=zone_hour_grid, zone_day_bars=zone_day_bars, day_bars=day_bars, donut=donut, distribution_insights=distribution_insights, show_distribution=show_distribution,
+    DAY_NAMES=DAY_NAMES, DAY_COLORS=DAY_COLORS, WEEKPART_COLORS=WEEKPART_COLORS, line_color=line_color, hour12=hour12, hour_range=hour_range,
     day_month=day_month, busiest_date=busiest_date, coverage=coverage, store_text=store_text,
     MALE=MALE_COLOR, FEMALE=FEMALE_COLOR, NAVY=LINE_COLORS[0], BLUE=LINE_COLORS[1], TEAL=LINE_COLORS[3],
 )

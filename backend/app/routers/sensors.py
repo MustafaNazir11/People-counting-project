@@ -16,9 +16,10 @@ from app.models import (
     SensorDeviceInfo,
     SensorLineReading,
     Store,
-    UserStoreAccess,
 )
 from app.auth.dependencies import get_current_user
+# One access rule for pickers, details and reports (org_admin sees the whole org).
+from app.services.report_analytics import _store_access
 
 
 router = APIRouter()
@@ -123,20 +124,13 @@ async def get_db():
 
 async def get_accessible_sensor(
     sensor_id: int,
-    user_id: int,
+    user: dict,
     db: AsyncSession,
 ):
     result = await db.execute(
         select(Sensor)
         .join(Store, Sensor.store_id == Store.id)
-        .join(
-            UserStoreAccess,
-            UserStoreAccess.store_id == Store.id,
-        )
-        .where(
-            Sensor.id == sensor_id,
-            UserStoreAccess.user_id == user_id,
-        )
+        .where(Sensor.id == sensor_id, *_store_access(user))
     )
 
     sensor = result.scalar_one_or_none()
@@ -160,13 +154,7 @@ async def get_sensors(
     result = await db.execute(
         select(Sensor)
         .join(Store, Sensor.store_id == Store.id)
-        .join(
-            UserStoreAccess,
-            UserStoreAccess.store_id == Store.id,
-        )
-        .where(
-            UserStoreAccess.user_id == current_user["id"]
-        )
+        .where(*_store_access(current_user))
         .order_by(Sensor.id)
     )
 
@@ -192,7 +180,7 @@ async def get_sensor_details(
 ):
     sensor = await get_accessible_sensor(
         sensor_id=sensor_id,
-        user_id=current_user["id"],
+        user=current_user,
         db=db,
     )
 

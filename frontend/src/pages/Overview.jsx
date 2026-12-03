@@ -4,14 +4,14 @@ import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../api'
 import useSensors from '../hooks/useSensors'
 import useStores from '../hooks/useStores'
-import { dateKeyOf, dateLabel, timestampOf } from '../components/analytics/analyticsHelpers'
+import { dateKeyOf, dateLabel, kuwaitDateKey, timestampOf } from '../components/analytics/analyticsHelpers'
 import DailyTrafficChart from '../components/analytics/DailyTrafficChart'
 import CameraStatus from '../components/dashboard/CameraStatus'
 import StatsGrid from '../components/dashboard/StatsGrid'
 import { BusiestHours, TopStores, VisitorMix } from '../components/dashboard/TodayCards'
 
-// Backend buckets readings by UTC day, so "today" here is the UTC date too.
-const utcDay = (offset = 0) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10)
+// Backend and dateKeyOf use Kuwait days, so "today" here is the Kuwait date too.
+const utcDay = (offset = 0) => kuwaitDateKey(new Date(Date.now() + offset * 86400000))
 const num = (v) => Number(v ?? 0)
 
 function sumDays(rows, from, to) {
@@ -64,7 +64,7 @@ export default function Overview({ token }) {
           offset += data.readings.length
           more = data.has_more === true && data.readings.length > 0
         }
-        if (!controller.signal.aborted) setReadings(rows)
+        if (!controller.signal.aborted) setReadings(rows.filter((r) => !r.is_correction))  // synthetic midnight-reset exits
       } catch (err) {
         if (err.name !== 'AbortError' && !controller.signal.aborted) setError(err.message || 'Could not load visitor data.')
       } finally {
@@ -147,7 +147,7 @@ export default function Overview({ token }) {
     <div className="mx-auto max-w-[1440px] space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[32px] font-medium leading-10 tracking-[-1px] text-ink">{greeting}</h1>
+          <h1 className="text-2xl font-medium leading-9 sm:text-[32px] sm:leading-10 tracking-[-1px] text-ink">{greeting}</h1>
           <p className="mt-1 text-sm text-muted">{t('overview.subtitle')}</p>
         </div>
 
@@ -195,14 +195,14 @@ export default function Overview({ token }) {
         sensors={sensors}
       />
 
-      <div className="grid gap-6 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="min-w-0 xl:col-span-2">
           <DailyTrafficChart data={dailyData} loading={loading} startDate={weekStart} endDate={today} />
         </div>
         <CameraStatus sensors={sensors} stores={stores} loading={sensorsLoading} />
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
         <VisitorMix totals={stats.today} loading={loading} />
         <BusiestHours data={hourly} loading={loading} />
         <TopStores data={storeRanking} loading={loading} />

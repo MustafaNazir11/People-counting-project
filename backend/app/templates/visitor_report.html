@@ -94,13 +94,22 @@
   .wrow.head { margin: 2px 0 0; font-size: 10px; font-weight: 600; color: #64748B; }
 
   /* Traffic distribution */
-  .dist { display: grid; grid-template-columns: 1fr 1.35fr; gap: 16px; }
+  .dist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .dist .panel { border: 1.5px solid #E3E8EF; border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; align-items: center; }
   .dist .panel .t { font-size: 13px; font-weight: 600; color: #0B1F3A; align-self: stretch; margin-bottom: 6px; }
-  .dlegend { align-self: stretch; margin-top: 8px; font-size: 11px; }
-  .dlegend.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
-  .dlegend div { display: grid; grid-template-columns: 12px 1fr auto auto; align-items: center; gap: 6px; padding: 2px 0; }
-  .dlegend b { font-weight: 700; color: #0B1F3A; } .dlegend .c { color: #64748B; min-width: 34px; text-align: end; }
+  .dist .panel .t.head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
+  .dist .panel .peak { margin-inline-start: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; font-size: 9.5px; font-weight: 400; }
+  .dist .panel .peak em { font-style: normal; color: #64748B; margin-inline-end: 2px; }
+  .dist .panel .peak b { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid #E8D6B0; border-radius: 100px; background: #F6EEDD; color: #0B1F3A; font-weight: 600; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .dist .panel .peak i { width: 6px; height: 6px; border-radius: 50%; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .dist .panel svg { max-width: 360px; }
+  .dnote { align-self: stretch; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; font-size: 13px; color: #334155; text-align: center; }
+  .dnote div { text-wrap: balance; }
+  .dnote b { margin-bottom: 3px; color: #0B1F3A; font-size: 14px; font-weight: 700; white-space: nowrap; }
+  .dnote i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; margin-inline-end: 6px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .dkey { display: grid; grid-template-columns: repeat(3, auto); justify-content: center; gap: 8px 28px; margin-top: auto; padding-top: 10px; font-size: 13px; font-weight: 600; white-space: nowrap; color: #0B1F3A; }
+  .dkey span { display: inline-flex; align-items: center; gap: 5px; }
+  .dkey i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .ins { margin: 10px 0 0; padding-inline-start: 16px; font-size: 11.5px; color: #1E293B; }
 
   /* Who */
@@ -155,14 +164,6 @@
 {% set has_who = has_data and ('male' in bm or 'female_unclassified' in bm or 'exits' in bm or 'group_arrivals' in bm) %}
 
 {# ---------- reusable pieces ---------- #}
-{% macro footnote(m) %}
-  <div class="foot">
-    <span>{{ icon('clock', '#94A3B8', 11) }} {{ v.kuwait }}</span>
-    <span>{{ v.data_through }}: {{ fmt_datetime(r.data_through, lang) }}</span>
-    <span>{{ v.recorded }}: {{ fmt_num(m.readings) }} {{ v.readings }}{% if 'daily' in m %}{% set cov = coverage(r, m) %} · {{ cov[0] }} {{ v.of }} {{ cov[1] }} {{ v.days_with_data }}{% endif %}</span>
-  </div>
-{% endmacro %}
-
 {% macro tiles(m, color, compact=false) %}
   {% set items = [] %}
   {% if compact and 'entries' in m %}{% set _ = items.append('in') %}{% endif %}
@@ -240,10 +241,9 @@
     </div>
     <div class="stack-legend">
       {% if 'male' in m %}<span><span class="sw" style="background: {{ MALE }}"></span>{{ v.male }} <b>{{ fmt_num(m.male) }}</b></span>{% endif %}
-      {% if 'female_unclassified' in m %}<span><span class="sw" style="background: {{ FEMALE }}"></span>{{ v.female }}* <b>{{ fmt_num(m.female_unclassified) }}</b></span>{% endif %}
+      {% if 'female_unclassified' in m %}<span><span class="sw" style="background: {{ FEMALE }}"></span>{{ v.female }} <b>{{ fmt_num(m.female_unclassified) }}</b></span>{% endif %}
     </div>
     {% endif %}
-    {% if 'female_unclassified' in m %}<div class="note">{{ icon('info', '#94A3B8', 12) }} * {{ v.female_note }}</div>{% endif %}
   </div>
   {% endif %}
 {% endmacro %}
@@ -265,7 +265,6 @@
       <div class="t">{{ v.no_visitors if r.lines else v.no_lines }}</div>
       <div class="s">{{ v.no_visitors_sub }}</div>
     </div>
-    {% if r.lines %}{{ footnote(bm) }}{% endif %}
   {% else %}
     {% if 'entries' in bm %}
     <div class="hero">
@@ -274,18 +273,13 @@
         <div class="hero-label">{{ v.crossings_in if multi else v.people_in }}</div>
         <div class="hero-num">{{ fmt_num(bm.entries) }}</div>
         <div class="hero-period">{{ v.period_label }}: {{ rng }}</div>
-        {% if multi %}<div class="note" style="margin-top:4px">{{ icon('info', '#94A3B8', 12) }} {{ v.crossings_note }}</div>{% endif %}
       </div>
-      {% if 'previous' in bm %}
+      {# No box at all unless there is a like-for-like previous figure. #}
+      {% if 'previous' in bm and comparable(bm) and bm.previous.entries_growth_pct is not none %}
         <div class="cmp">
-          {% if comparable(bm) %}
             {% set g = bm.previous.entries_growth_pct %}
             <div class="big {{ 'up' if g >= 0 else 'down' }}">{{ icon('up' if g >= 0 else 'down', '#0F8B8D' if g >= 0 else '#64748B', 22) }} {{ fmt_growth(g) }}</div>
             <div class="small">{{ v.vs_prev }}</div>
-          {% else %}
-            <div class="big na" style="font-size:16px">{{ v.cmp_na }}</div>
-            <div class="small">{{ v.cmp_na_partial if r.period_status else v.cmp_na_prev }}</div>
-          {% endif %}
         </div>
       {% endif %}
     </div>
@@ -307,7 +301,6 @@
       <div class="total"><b>{{ v.total }}</b><span class="n">{{ fmt_num(bm.entries) }}</span></div>
     </div>
     {% endif %}
-    {{ footnote(bm) }}
   {% endif %}
 
   {# ================= Page 2: when ================= #}
@@ -331,26 +324,25 @@
     {% if 'traffic_distribution' in bm and show_distribution(r) %}{% set td = bm.traffic_distribution %}
       <div class="chart-card">
         <div class="chart-head"><span class="t">{{ icon('calendar', BLUE, 18) }} {{ v.distribution }}</span></div>
-        <div class="range">{{ rng }} · {{ store_text(r) }} · {{ v.share_note_multi if multi else v.share_note }}</div>
+        <div class="range">{{ rng }} · {{ store_text(r) }}{% if not multi %} · {{ v.share_note }}{% endif %}</div>
         <div class="dist">
           <div class="panel"><div class="t">{{ v.weekday_weekend }}</div>
-            {{ donut(td.weekday_weekend, WEEKPART_COLORS, v.total if multi else v.people_in) }}
-            <div class="dlegend">{% for d in td.weekday_weekend %}
-              <div><span class="sw" style="background: {{ WEEKPART_COLORS[loop.index0] }}"></span><span>{{ DAY_NAMES[lang][d.key] }}{% if d.key == 'weekend' %} <span class="muted">({% for k in td.weekend_days %}{{ DAY_NAMES[lang][k] }}{{ '، ' if lang == 'ar' and not loop.last else (', ' if not loop.last) }}{% endfor %})</span>{% endif %}</span><b>{{ fmt_pct(d.percentage) }}</b><span class="c">{{ fmt_num(d.entries) }}</span></div>
+            {{ donut(td.weekday_weekend, WEEKPART_COLORS, v.total_visitors if multi else v.people_in, DAY_NAMES[lang]) }}
+            <div class="dnote">{% for part in td.weekday_weekend %}
+              <div><i style="background: {{ WEEKPART_COLORS[loop.index0] }}"></i><b>{{ DAY_NAMES[lang][part.key] }} = {{ v.n_entries.format(n=fmt_num(part.entries)) }}</b><br>
+                {% for d in td.day_of_week if (d.key in td.weekend_days) == (part.key == 'weekend') %}{{ DAY_NAMES[lang][d.key] }}{% if not loop.last %}{{ '، ' if lang == 'ar' else ', ' }}{% endif %}{% endfor %}</div>
             {% endfor %}</div>
           </div>
-          <div class="panel"><div class="t">{{ v.by_dow }}</div>
-            {{ donut(td.day_of_week, DAY_COLORS, v.total if multi else v.people_in) }}
-            <div class="dlegend two">{% for d in td.day_of_week %}
-              <div><span class="sw" style="background: {{ DAY_COLORS[loop.index0] }}"></span><span>{{ DAY_NAMES[lang][d.key] }}</span><b>{{ fmt_pct(d.percentage) }}</b><span class="c">{{ fmt_num(d.entries) }}</span></div>
-            {% endfor %}</div>
+          <div class="panel">{% set top = td.day_of_week|map(attribute='entries')|max %}
+            <div class="t head"><span>{{ v.by_dow }}</span>{% if top %}<span class="peak"><em>{{ v.busiest_dow }}</em>{% for d in td.day_of_week %}{% if d.entries == top %}<b><i style="background: {{ DAY_COLORS[loop.index0] }}"></i>{{ DAY_NAMES[lang][d.key] }}</b>{% endif %}{% endfor %}</span>{% endif %}</div>
+            {{ donut(td.day_of_week, DAY_COLORS, v.total_visitors if multi else v.people_in, DAY_NAMES[lang]) }}
+            <div class="dkey">{% for d in td.day_of_week %}<span><i style="background: {{ DAY_COLORS[loop.index0] }}"></i>{{ DAY_NAMES[lang][d.key] }} = {{ v.n_entries.format(n=fmt_num(d.entries)) }}</span>{% endfor %}</div>
           </div>
         </div>
         {% set lines_ins = distribution_insights(td, lang) %}
         {% if lines_ins %}<ul class="ins">{% for s in lines_ins %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
       </div>
     {% endif %}
-    {% if multi %}<div class="foot"><span>{{ icon('info', '#94A3B8', 11) }} {{ v.total }} · {{ v.crossings_note }}</span><span>{{ v.kuwait }}</span></div>{% endif %}
   </div>
   {% endif %}
 

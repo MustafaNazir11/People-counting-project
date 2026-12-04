@@ -1,7 +1,7 @@
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useTranslation } from 'react-i18next'
 import { arNum } from '../../utils/arNum'
-import { NEUTRAL_FILL, PEAK_COLOR, tooltipStyle } from './analyticsHelpers'
+import { NEUTRAL_FILL, PEAK_COLOR, X_AXIS_H, tooltipStyle, xAxisLabel, yAxisLabel } from './analyticsHelpers'
 import SectionHeading from './SectionHeading'
 
 export function formatDuration(seconds) {
@@ -19,7 +19,7 @@ export default function RegionAnalytics({ regions, loading }) {
 
   return (
     <section className="card">
-      <SectionHeading title={t('analytics.regionAnalytics')} description={t('analytics.regionAnalyticsDesc')} />
+      <SectionHeading title={t('analytics.regionAnalytics')} />
 
       {loading ? (
         <div className="flex h-[240px] items-center justify-center text-sm text-muted">{t('common.loading')}</div>
@@ -31,8 +31,8 @@ export default function RegionAnalytics({ regions, loading }) {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="#F1ECE2" vertical={false} />
-                <XAxis dataKey="region_name" tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} />
-                <YAxis tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} tickFormatter={arNum} allowDecimals={false} width={44} />
+                <XAxis dataKey="region_name" tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} height={X_AXIS_H} label={xAxisLabel(t('axis.zone'))} />
+                <YAxis tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} tickFormatter={arNum} allowDecimals={false} width={60} label={yAxisLabel(t('analytics.regionVisitors'))} />
                 <Tooltip
                   contentStyle={tooltipStyle}
                   cursor={{ fill: '#FAF8F3' }}

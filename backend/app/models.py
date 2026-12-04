@@ -449,3 +449,21 @@ class ReportEvent(Base):
         UniqueConstraint("organization_id", "name", name="uq_report_event_org_name"),
         CheckConstraint("end_date >= start_date", name="ck_report_event_dates"),
     )
+
+
+class SensorOccupancy(Base):
+    """Live people-inside count per sensor. Changed only by newly stored line
+    readings (in - out), never recomputed from daily totals."""
+    __tablename__ = "sensor_occupancy"
+
+    sensor_id: Mapped[int] = mapped_column(
+        ForeignKey("sensors.id", ondelete="CASCADE"), primary_key=True
+    )
+    occupancy: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint("occupancy >= 0", name="ck_sensor_occupancy_non_negative"),
+    )

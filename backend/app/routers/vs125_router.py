@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert, aggregate_order_
 from app.database import AsyncSessionLocal
 from app.models import (
     Sensor, Store, UserStoreAccess, SensorLineReading, Organization,
-    SensorConfiguration, SensorDeviceInfo, SensorRegionReading,
+    SensorConfiguration, SensorDeviceInfo, SensorRegionReading, SensorOccupancy,
 )
 from app.auth.dependencies import get_current_user
 from app.services.vs125_service import (
@@ -357,6 +357,34 @@ async def manual_occupancy_reset(
     """
     summary = await run_midnight_reset(target_date, triggered_by="manual:api")
     return summary
+
+
+@router.get("/occupancy")
+async def get_vs125_occupancy(
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Live people-inside per accessible sensor, persisted across days."""
+    query = (
+        select(SensorOccupancy.sensor_id, Sensor.store_id, SensorOccupancy.occupancy, SensorOccupancy.updated_at)
+        .join(Sensor, Sensor.id == SensorOccupancy.sensor_id)
+        .join(Store, Store.id == Sensor.store_id)
+        .where(
+            Store.organization_id == current_user["organization_id"],
+            Store.is_active.is_(True),
+            Sensor.is_enabled.is_(True),
+        )
+    )
+    if current_user["role"] != "org_admin":
+        query = query.join(UserStoreAccess, UserStoreAccess.store_id == Store.id).where(
+            UserStoreAccess.user_id == current_user["id"]
+        )
+    rows = (await db.execute(query)).all()
+    return {"sensors": [
+        {"sensor_id": r.sensor_id, "store_id": r.store_id, "occupancy": r.occupancy,
+         "updated_at": r.updated_at.isoformat()}
+        for r in rows
+    ]}
 
 
 @router.get("/readings")

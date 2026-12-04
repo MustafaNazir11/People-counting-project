@@ -7,7 +7,6 @@ import useStores from '../hooks/useStores'
 import {
   PRESETS,
   dateKeyOf,
-  kuwaitDateKey,
   dateLabel,
   defaultRange,
   getPreviousRange,
@@ -22,6 +21,7 @@ import {
   StoreComparisonChart,
 } from '../components/analytics/DemographicsCharts'
 import DailyTrafficChart from '../components/analytics/DailyTrafficChart'
+import HourlyVisitorChart from '../components/analytics/HourlyVisitorChart'
 import RegionAnalytics from '../components/analytics/RegionAnalytics'
 import TrafficDistribution from '../components/analytics/TrafficDistribution'
 
@@ -57,6 +57,7 @@ export default function Analytics({ token }) {
   const [refreshKey, setRefreshKey]     = useState(0)
   const [regions, setRegions]           = useState([])
   const [regionsLoading, setRegionsLoading] = useState(true)
+  const [liveOccupancy, setLiveOccupancy] = useState(null)
 
   const [storeId, setStoreId]           = useState('all')
   const [sensorId, setSensorId]         = useState('all')
@@ -133,6 +134,20 @@ export default function Analytics({ token }) {
     return () => controller.abort()
   }, [token, dateRange, refreshKey])
 
+  // Live occupancy is persisted server-side per sensor and carries across days.
+  useEffect(() => {
+    const controller = new AbortController()
+    apiFetch('/sensors/vs125/occupancy', token, { signal: controller.signal })
+      .then((data) => setLiveOccupancy(Array.isArray(data?.sensors) ? data.sensors : []))
+      .catch((err) => {
+        if (err.name !== 'AbortError') {
+          setLiveOccupancy([])
+          setLoadError((e) => e || err.message || 'Could not load occupancy.')
+        }
+      })
+    return () => controller.abort()
+  }, [token, refreshKey])
+
   // Traffic distribution is aggregated server-side by the report service, so it matches the PDF exactly.
   // The selected line is resolved to its (sensor_id, line_uuid) key, the backend's line identity.
   const selectedLineId = useMemo(() => {
@@ -149,10 +164,10 @@ export default function Analytics({ token }) {
     metrics:    ['traffic_distribution'],
   })
   const [distribution, setDistribution] = useState({ key: null })
-  // A weekday split needs a week or more: 7-day / 30-day / month presets, or a custom range longer than 7 days.
+  // A weekday split needs a week or more: 7-day / 30-day / month presets, or a custom range of 7+ days.
   const rangeDays = Math.round((new Date(dateRange.endDate) - new Date(dateRange.startDate)) / 86400000) + 1
   const showDistribution = ['Last 7 days', 'Last 30 days', 'This month'].includes(activePreset)
-    || (activePreset === 'Custom' && rangeDays > 7)
+    || (activePreset === 'Custom' && rangeDays >= 7)
 
   useEffect(() => {
     if (!showDistribution) return
@@ -161,7 +176,7 @@ export default function Analytics({ token }) {
     apiPost('/reports/preview', token, JSON.parse(distKey), { signal: controller.signal })
       .then((rep) => {
         const base = rep.combined ?? rep.lines?.[0]
-        setDistribution({ key: distKey, data: base?.metrics?.traffic_distribution ?? null, multi: Boolean(rep.combined) })
+        setDistribution({ key: distKey, data: base?.metrics?.traffic_distribution ?? null })
       })
       .catch((err) => {
         if (err.name !== 'AbortError') setDistribution({ key: distKey, error: err.message || 'Could not load traffic distribution.' })
@@ -250,9 +265,9 @@ export default function Analytics({ token }) {
     }
 
     const femaleInTotal = femaleIn + Math.max(0, individualIn - maleIn - femaleIn)
-    // Exits can never exceed entries; sensor miscounts would otherwise show impossible numbers.
+    // Exits are counted independently of entries: people inside before the period may leave during it.
     // Male + female exits must add up to the exit total, as they do for entries.
-    const totalOut = Math.min(individualOut, individualIn)
+    const totalOut = individualOut
     const maleOutShown = Math.max(totalOut - femaleInTotal, Math.min(maleOut, maleIn, totalOut))
     return {
       totalIn: individualIn,
@@ -271,7 +286,7 @@ export default function Analytics({ token }) {
       totalIn:  acc.totalIn  + Number(row.individuals_in  ?? 0),
       totalOut: acc.totalOut + Number(row.individuals_out ?? 0),
     }), { totalIn: 0, totalOut: 0 })
-    return { ...acc, totalOut: Math.min(acc.totalOut, acc.totalIn) }
+    return acc
   }, [previousReadings])
 
   const dailyData = useMemo(() => {
@@ -284,7 +299,6 @@ export default function Analytics({ token }) {
       cur.exits   += Number(row.individuals_out ?? 0)
       byDate.set(d, cur)
     }
-    for (const cur of byDate.values()) cur.exits = Math.min(cur.exits, cur.entries)
     const result = []
     const day  = new Date(`${dateRange.startDate}T00:00:00`)
     const last = new Date(`${dateRange.endDate}T00:00:00`)
@@ -312,17 +326,18 @@ export default function Analytics({ token }) {
   }, [selectedReadings, stores])
 
   const occupancy = useMemo(() => {
-    const today = kuwaitDateKey(new Date())
-    const todayRows = selectedReadings.filter((row) => dateKeyOf(row) === today)
-    if (!todayRows.length) return { total: null, updatedAt: null }
-    const net = todayRows.reduce((sum, row) =>
-      sum + Number(row.individuals_in ?? 0) - Number(row.individuals_out ?? 0), 0)
-    const updatedAt = todayRows.reduce((latest, row) => {
-      const ts = row.recorded_at || row.received_at
-      return ts && (!latest || ts > latest) ? ts : latest
-    }, null)
-    return { total: Math.max(0, net), updatedAt }
-  }, [selectedReadings])
+    // Occupancy is stored per sensor, so a selected line shows its sensor's figure (lineKey starts with sensor_id).
+    const lineSensorId = selectedLine === 'all' ? null : selectedLine.split(':')[0]
+    const rows = (liveOccupancy ?? []).filter((r) =>
+      (storeId  === 'all' || String(r.store_id)  === storeId) &&
+      (sensorId === 'all' || String(r.sensor_id) === sensorId) &&
+      (lineSensorId === null || String(r.sensor_id) === lineSensorId))
+    if (!rows.length) return { total: null, updatedAt: null }
+    return {
+      total: rows.reduce((sum, r) => sum + r.occupancy, 0),
+      updatedAt: rows.reduce((latest, r) => (!latest || r.updated_at > latest ? r.updated_at : latest), null),
+    }
+  }, [liveOccupancy, storeId, sensorId, selectedLine])
 
   const filteredRegions = useMemo(
     () => regions.filter((r) =>
@@ -488,22 +503,29 @@ export default function Analytics({ token }) {
         occupancyError={loadError}
         occupancy={occupancy}
         occupancyUpdatedAt={occupancy.updatedAt}
+        occupancyDisabled={selectedLine === 'all'}
       />
 
       <section className="space-y-4">
         <p className="eyebrow">{t('analytics.groupTrends')}</p>
+        {(selectedLine === 'all' || selectedLineId) && <HourlyVisitorChart
+          token={token}
+          scopeKey={distKey}
+          zones={filteredRegions}
+          refreshKey={refreshKey}
+        />}
         <DailyTrafficChart
           data={dailyData}
           loading={loading}
           startDate={dateRange.startDate}
           endDate={dateRange.endDate}
         />
-        {showDistribution && <TrafficDistribution
+        <TrafficDistribution
+          disabled={!showDistribution}
           data={distributionReady ? distribution.data : null}
-          multi={distributionReady && distribution.multi}
           error={distributionReady ? distribution.error : ''}
           loading={!distributionReady}
-        />}
+        />
         <StoreComparisonChart data={storeComparisonData} loading={loading} />
       </section>
 

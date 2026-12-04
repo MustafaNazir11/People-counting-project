@@ -33,7 +33,7 @@ def test_metrics():
     assert half["avg_entries_per_active_hour"] == 5  # 4.5 rounds up, not to even
     assert m["previous"]["entries_growth_pct"] == 25.0
     assert [(w["week_start"], w["entries"], w["days_in_period"]) for w in m["weekly"]] == [
-        ("2026-11-29", 4, 1), ("2026-11-30", 6, 3)]
+        ("2026-11-29", 10, 4)]
 
 
 def test_traffic_distribution():
@@ -41,7 +41,7 @@ def test_traffic_distribution():
     daily = {date(2026, 11, 29): (4, 2, 3), date(2026, 12, 1): (6, 11, 5)}
     td = summarise(_totals(10), {}, daily, 1, {"entries": 0, "exits": 0, "readings": 0}, START, END)["traffic_distribution"]
     assert td["total_entries"] == 10 and td["weekend_days"] == ["friday", "saturday"]
-    assert [d["key"] for d in td["day_of_week"]][0] == "monday" and len(td["day_of_week"]) == 7
+    assert [d["key"] for d in td["day_of_week"]][0] == "sunday" and len(td["day_of_week"]) == 7
     by = {d["key"]: (d["entries"], d["percentage"]) for d in td["day_of_week"]}
     assert by["sunday"] == (4, 40.0) and by["tuesday"] == (6, 60.0) and by["friday"] == (0, 0.0)
     assert sum(d["entries"] for d in td["day_of_week"]) == td["total_entries"]
@@ -111,3 +111,17 @@ def test_report_request_line_keys():
     for bad in ({"sensor_id": 2, "line_uuid": ""}, {"sensor_id": 2}, {"sensor_id": 2, "line_uuid": "u", "x": 1}):
         with pytest.raises(ValidationError):
             ReportRequest(**base, line_keys=[bad])
+
+
+def test_hour_day_counts():
+    from datetime import datetime
+    from app.services.report_analytics import hour_day_counts
+    now = datetime(2026, 12, 4, 14, 30)  # local Kuwait wall clock
+    # Past week: every hour of all 7 days counts, zero-traffic ones included.
+    assert hour_day_counts(date(2026, 11, 26), date(2026, 12, 2), now) == [7] * 24
+    # Today only: hours 00..14 have started, later hours have not.
+    assert hour_day_counts(date(2026, 12, 4), date(2026, 12, 4), now) == [1] * 15 + [0] * 9
+    # Month to date: 3 full days + today's started hours; future days never count.
+    assert hour_day_counts(date(2026, 12, 1), date(2026, 12, 31), now) == [4] * 15 + [3] * 9
+    # Entirely in the future.
+    assert hour_day_counts(date(2026, 12, 10), date(2026, 12, 12), now) == [0] * 24

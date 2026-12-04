@@ -1,7 +1,7 @@
-import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
+import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useTranslation } from 'react-i18next'
 import { arNum } from '../../utils/arNum'
-import { CHILD_COLOR, FEMALE_COLOR, MALE_COLOR, NEUTRAL_FILL, PEAK_COLOR, axisTick, tooltipStyle } from '../analytics/analyticsHelpers'
+import { CHILD_COLOR, FEMALE_COLOR, MALE_COLOR, NEUTRAL_FILL, PEAK_COLOR, X_AXIS_H, axisTick, kFormat, tooltipStyle, xAxisLabel, yAxisLabel } from '../analytics/analyticsHelpers'
 import SectionHeading from '../analytics/SectionHeading'
 
 function Empty({ children }) {
@@ -66,8 +66,9 @@ export function BusiestHours({ data, loading }) {
       ) : (
         <div className="h-[200px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data} margin={{ top: 8, right: 12, left: 12, bottom: 0 }}>
-              <XAxis dataKey="hour" tickLine={false} axisLine={false} tick={axisTick} tickFormatter={hourLabel} interval={5} />
+            <BarChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+              <XAxis dataKey="hour" tickLine={false} axisLine={false} tick={axisTick} tickFormatter={hourLabel} interval={5} height={X_AXIS_H} label={xAxisLabel(t('axis.hour'))} />
+              <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} allowDecimals={false} width={60} label={yAxisLabel(t('analytics.entries'))} />
               <Tooltip
                 contentStyle={tooltipStyle}
                 cursor={{ fill: '#FAF8F3' }}

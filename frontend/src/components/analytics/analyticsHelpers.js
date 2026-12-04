@@ -12,14 +12,18 @@ export const PEAK_COLOR = '#C6A15B'     // busiest / largest value
 export const COMPARE_COLOR = '#AEB9C9'  // previous period
 // Neutral bars/slices; the largest one is drawn in PEAK_COLOR instead
 export const NEUTRAL_FILL = '#C9D3E2'
-// Traffic distribution, keyed like the backend's DAY_KEYS (Monday first). Mirror DAY_COLORS / WEEKPART_COLORS
+// Traffic distribution, keyed like the backend's DAY_KEYS (Sunday first). Mirror DAY_COLORS / WEEKPART_COLORS
 // in backend pdf_service.py so a weekday has the same colour on the Analytics page and in the PDF.
-export const DAY_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2']
+export const DAY_COLORS = ['#6a4ce2', '#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17']
 export const WEEKPART_COLORS = ['#17263C', '#C6A15B'] // weekdays, weekend
 
 // Shared chart axis styling
 export const axisTick = { fill: '#788394', fontSize: 11 }
-export const kFormat = (v) => v >= 1000 ? `${arNum((v / 1000).toFixed(1))}k` : arNum(v)
+// Axis titles: pair xAxisLabel with XAxis height={X_AXIS_H} and yAxisLabel with a YAxis width of 60+.
+export const X_AXIS_H = 44
+export const xAxisLabel = (value) => ({ value, position: 'insideBottom', offset: 0, fill: '#788394', fontSize: 11 })
+export const yAxisLabel = (value) => ({ value, angle: -90, position: 'insideLeft', fill: '#788394', fontSize: 11, style: { textAnchor: 'middle' } })
+export const kFormat =(v) => v >= 1000 ? `${arNum((v / 1000).toFixed(1))}k` : arNum(v)
 
 // Age bucket order must match the backend INTEGER[] slot order:
 // [0] age_4_12, [1] age_13_18, [2] age_19_27, [3] age_28_35,

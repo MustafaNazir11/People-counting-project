@@ -8,6 +8,7 @@ import { loginManager } from './api'
 import Sensors from './pages/Sensors'
 import Reports from './pages/Reports'
 import Comparison from './pages/Comparison'
+import Events from './pages/Events'
 
 
 function readStoredUser() {
@@ -22,6 +23,8 @@ function readStoredUser() {
 
 export default function App() {
   const [activePage, setActivePage] = useState('Overview')
+  const [reportEvent, setReportEvent] = useState(null) // saved event Reports opens with
+  const navigate = (page) => { setReportEvent(null); setActivePage(page) }
   const [auth, setAuth] = useState(() => ({
     token: sessionStorage.getItem('access_token'),
     user: readStoredUser(),
@@ -79,7 +82,7 @@ export default function App() {
   return (
     <DashboardLayout
       activePage={activePage}
-      setActivePage={setActivePage}
+      setActivePage={navigate}
       user={auth.user}
       onLogout={handleLogout}
     >
@@ -91,8 +94,10 @@ export default function App() {
         <Sensors token={auth.token} />
       ) : activePage === 'Comparison' ? (
         <Comparison token={auth.token} />
+      ) : activePage === 'Events' ? (
+        <Events token={auth.token} onOpenReport={(ev) => { setReportEvent(ev); setActivePage('Reports') }} />
       ) : activePage === 'Reports' ? (
-        <Reports token={auth.token} onOpenAnalytics={() => setActivePage('Analytics')} />
+        <Reports token={auth.token} onOpenAnalytics={() => navigate('Analytics')} initialEvent={reportEvent} />
       ) : (
         <Overview token={auth.token} />
       )}

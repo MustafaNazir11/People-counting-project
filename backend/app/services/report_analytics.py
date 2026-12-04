@@ -53,7 +53,7 @@ METRICS = {
     "in_vs_out": ("secondary", "In vs Out", "الدخول مقابل الخروج", ("entries", "exits")),
     "period_comparison": ("secondary", "Period Comparison", "مقارنة الفترات", ("entries", "previous")),
 }
-COMBINED_LABEL = {"en": "Total Line Entries", "ar": "إجمالي الدخول عبر الخطوط"}
+COMBINED_LABEL = {"en": "Total Visitors", "ar": "إجمالي الزوار"}
 COMBINED_NOTE = {
     "en": "One person may be counted on more than one line.",
     "ar": "قد يُحتسب الشخص الواحد على أكثر من خط.",
@@ -177,6 +177,15 @@ def _hour_label(h: int) -> str:
     return f"{h:02d}:00–{(h + 1) % 24:02d}:00"
 
 
+def hour_day_counts(start: date, end: date, now_local: datetime) -> list[int]:
+    """Per local hour, how many days of the period have reached that hour so far.
+    The divisor for average-per-hour figures: zero-traffic days count, hours still to come do not."""
+    today = now_local.date()
+    full = max(0, (min(end, today - timedelta(days=1)) - start).days + 1)  # days already complete
+    running = start <= today <= end
+    return [full + (running and h <= now_local.hour) for h in range(24)]
+
+
 def traffic_distribution(daily_rows: list[dict]) -> dict:
     """Share of entries by weekday and weekday-vs-weekend, from per-local-date rows
     (already in REPORT_TIMEZONE), so Analytics, CSV and PDF all read the same figures."""
@@ -191,7 +200,8 @@ def traffic_distribution(daily_rows: list[dict]) -> dict:
         "total_entries": total,
         "weekend_days": [DAY_KEYS[i] for i in sorted(WEEKEND_DAYS)],
         "weekday_weekend": [item("weekdays", total - weekend), item("weekend", weekend)],
-        "day_of_week": [item(k, dow[i]) for i, k in enumerate(DAY_KEYS)],
+        # Shown Sunday first (Kuwait week); DAY_KEYS / dow stay in date.weekday() order.
+        "day_of_week": [item(DAY_KEYS[i], dow[i]) for i in (6, 0, 1, 2, 3, 4, 5)],
     }
 
 
@@ -218,8 +228,8 @@ def summarise(totals: dict, hourly: dict, daily: dict, active_hours: int,
     ]
     weekly: dict[date, dict] = {}
     for d, row in zip(days, daily_rows):
-        # Keyed by ISO week; week_start is the first day of that week inside the period.
-        wk = weekly.setdefault(d - timedelta(days=d.weekday()),
+        # 7-day blocks counted from the period start (1–7, 8–14, …), not calendar weeks.
+        wk = weekly.setdefault((d - start).days // 7,
                                {"week_start": d.isoformat(), "entries": 0, "exits": 0, "days_in_period": 0})
         wk["entries"] += row["entries"]
         wk["exits"] += row["exits"]
@@ -310,6 +320,7 @@ async def build_report(
         "end_date": end.isoformat(),
         "previous_start_date": prev_start.isoformat(),
         "previous_end_date": prev_end.isoformat(),
+        "hour_days": hour_day_counts(start, end, now_local),
         "lines": [],
         "combined": None,
         # Kept apart from lines: zone visits are dwell sessions, never footfall.

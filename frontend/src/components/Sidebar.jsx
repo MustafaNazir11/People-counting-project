@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   Store,
   Camera,
+  CalendarDays,
   ChartNoAxesCombined,
   FileText,
   GitCompareArrows,
@@ -19,6 +20,7 @@ export default function Sidebar({ activePage, setActivePage }) {
     { label: 'Stores',         labelKey: 'common.stores',        icon: Store },
     { label: 'Sensors',        labelKey: 'common.sensors',       icon: Camera },
     { label: 'Reports',        labelKey: 'common.reports',       icon: FileText },
+    { label: 'Events',         labelKey: 'common.events',        icon: CalendarDays },
   ]
 
   return (

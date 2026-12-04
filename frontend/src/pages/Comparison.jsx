@@ -1,22 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, AlertTriangle, ArrowLeftRight, GitCompareArrows, Info, Loader2 } from 'lucide-react'
+import { AlertCircle, AlertTriangle, ArrowLeftRight, ChevronDown, GitCompareArrows, Info, Loader2, Pencil, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiFetch, apiPost } from '../api'
 import useStores from '../hooks/useStores'
 import useSensors from '../hooks/useSensors'
 import useSavedEvents from '../hooks/useSavedEvents'
-import { ENTRY_COLOR, FEMALE_COLOR, MALE_COLOR, PEAK_COLOR, formatDateShort } from '../components/analytics/analyticsHelpers'
+import {
+  ENTRY_COLOR, EXIT_COLOR, FEMALE_COLOR, MALE_COLOR, PEAK_COLOR, X_AXIS_H, axisTick, formatDateShort, tooltipStyle, xAxisLabel,
+} from '../components/analytics/analyticsHelpers'
 import { arNum } from '../utils/arNum'
 import { addDays, daysInRange, initialPeriodState, kuwaitToday, monthBounds, resolvePeriod } from '../utils/periods'
 import { availability, dayValue, difference, lineKeyOf, parseLineKey, perDay, scopeMetrics } from '../utils/compare'
 import { formatDuration } from '../components/analytics/RegionAnalytics'
 import {
-  EventSelector, FESTIVAL_EVENTS, FieldRow, FootfallBars, Panel, PeriodInputs, SegmentedControl, SelectWrapper,
+  EventSelector, FESTIVAL_EVENTS, FieldRow, PeriodInputs, SegmentedControl, SelectWrapper,
 } from './Reports'
 
 // Each side is one /reports/preview request: the report engine does every calculation.
+// Store-scoped modes (Store vs Store, Peak Time) can add sides up to ALL_SIDES; every other mode has exactly SIDES. A is the baseline.
 const SIDES = ['a', 'b']
-const SIDE_COLOR = { a: ENTRY_COLOR, b: PEAK_COLOR }
+// shortcut: six sides (one colour each); add a letter and a colour if more are needed.
+const ALL_SIDES = ['a', 'b', 'c', 'd', 'e', 'f']
+const SIDE_COLOR = { a: ENTRY_COLOR, b: PEAK_COLOR, c: EXIT_COLOR, d: MALE_COLOR, e: '#6F8F72', f: '#8A6A8F' }
+const sidesOf = (obj) => ALL_SIDES.filter((id) => id in obj)
+const sideName = (t, id) => (id === 'a' ? t('comparison.sideA') : id === 'b' ? t('comparison.sideB') : t('comparison.side', { side: id.toUpperCase() }))
 const METRICS = ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall',
   'male', 'female_unclassified', 'exits', 'avg_entries_per_active_hour']
 const PERIOD_TYPES = ['day', 'week', 'month', 'quarter', 'year', 'custom']
@@ -25,6 +33,7 @@ const PERIOD_TYPES = ['day', 'week', 'month', 'quarter', 'year', 'custom']
 // period: who chooses the dates ('shared' = once for both sides, else per side and how).
 const MODES = [
   { id: 'store', scope: 'store', period: 'shared' },
+  { id: 'peak', scope: 'store', period: 'shared' },   // stores only (all their lines); results show hours
   { id: 'period', scope: 'shared', period: 'standard' },
   { id: 'sensor', scope: 'sensor', period: 'shared' },
   { id: 'line', scope: 'line', period: 'shared' },
@@ -84,6 +93,9 @@ function initialForm(modeId) {
   return { mode: modeId, shared, a, b }
 }
 
+// Line vs Line: the shared store only narrows which lines the sides can pick.
+const linesOfStore = (lines, storeId) => (storeId === 'all' ? lines : lines.filter((l) => String(l.store_id) === storeId))
+
 // What side `id` actually compares: scope ids, lines, dates and (Hour vs Hour) the hour.
 function resolveSide(form, id, lists) {
   const mode = modeOf(form.mode), side = form[id]
@@ -92,7 +104,8 @@ function resolveSide(form, id, lists) {
   if (mode.scope === 'store') Object.assign(r, { storeId: side.storeId ?? String(nth(lists.stores, id)?.id ?? ''), sensorId: 'all' })
   if (mode.scope === 'sensor') Object.assign(r, { storeId: 'all', sensorId: side.sensorId ?? String(nth(lists.sensors, id)?.id ?? ''), lines: new Set() })
   if (mode.scope === 'line') {
-    const key = side.lineKey ?? (lists.lines.length ? lineKeyOf(nth(lists.lines, id)) : '')
+    const lines = linesOfStore(lists.lines, form.shared.storeId)
+    const key = side.lineKey ?? (lines.length ? lineKeyOf(nth(lines, id)) : '')
     Object.assign(r, { storeId: 'all', sensorId: 'all', lineKey: key, lines: key ? new Set([key]) : new Set() })
   }
   if (mode.scope === 'zone') r.zoneKey = side.zoneKey ?? (lists.zones.length ? zoneKeyOf(nth(lists.zones, id)) : '')
@@ -114,7 +127,7 @@ function periodLabel(start, end, lang) {
 function SideBadge({ id }) {
   return (
     <span
-      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] font-semibold ${id === 'a' ? 'text-white' : 'text-navy'}`}
+      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] font-semibold ${id === 'b' ? 'text-navy' : 'text-white'}`}
       style={{ background: SIDE_COLOR[id] }}
       aria-hidden="true"
     >
@@ -126,7 +139,7 @@ function SideBadge({ id }) {
 // ─── Setup fields ──────────────────────────────────────────────────────────────
 
 // Store / sensor / counting lines, as in the Reports scope picker. storeOnly: one required store, no sensor.
-function ScopeFields({ value, onChange, token, stores, sensors, storesLoading, sensorsLoading, storeOnly = false }) {
+function ScopeFields({ value, onChange, token, stores, sensors, storesLoading, sensorsLoading, storeOnly = false, noLines = false }) {
   const { t } = useTranslation()
   const scope = `${value.storeId}|${value.sensorId}`
   const [linesState, setLinesState] = useState({ scope: null, lines: [], error: '' })
@@ -136,7 +149,7 @@ function ScopeFields({ value, onChange, token, stores, sensors, storesLoading, s
 
   // Same source as the Reports line picker: lines the user may access, latest names.
   useEffect(() => {
-    if (!value.storeId) return
+    if (!value.storeId || noLines) return
     const controller = new AbortController()
     const qp = new URLSearchParams()
     if (value.storeId !== 'all') qp.append('store_id', value.storeId)
@@ -145,7 +158,7 @@ function ScopeFields({ value, onChange, token, stores, sensors, storesLoading, s
       .then((data) => setLinesState({ scope, lines: data.lines, error: '' }))
       .catch((err) => { if (err.name !== 'AbortError') setLinesState({ scope, lines: [], error: err.message }) })
     return () => controller.abort()
-  }, [token, scope, value.storeId, value.sensorId])
+  }, [token, scope, value.storeId, value.sensorId, noLines])
 
   function toggleLine(key) {
     const next = new Set(value.lines)
@@ -181,9 +194,14 @@ function ScopeFields({ value, onChange, token, stores, sensors, storesLoading, s
         )}
       </div>
 
-      <div>
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted">{t('reports.countingLines')}</span>
+      {!noLines && <details className="group rounded-lg border border-line">
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm text-body [&::-webkit-details-marker]:hidden">
+          <span className="font-medium">{t('reports.countingLines')}</span>
+          <span className="text-xs text-muted">· {value.lines.size ? t('comparison.selected', { n: arNum(value.lines.size) }) : t('comparison.allLines')}</span>
+          <ChevronDown size={16} className="ms-auto text-muted transition-transform group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <div className="border-t border-line px-3 pb-3 pt-2">
+        <div className="mb-1.5 flex justify-end gap-2">
           <div className="flex gap-3 text-xs">
             <button type="button" onClick={() => onChange({ lines: new Set(linesState.lines.map(lineKeyOf)) })}
               disabled={linesLoading || !linesState.lines.length} className="font-medium text-blue hover:underline disabled:opacity-40">
@@ -195,7 +213,7 @@ function ScopeFields({ value, onChange, token, stores, sensors, storesLoading, s
             </button>
           </div>
         </div>
-        <div className="max-h-32 space-y-0.5 overflow-y-auto rounded-lg border border-line p-1.5">
+        <div className="max-h-40 space-y-0.5 overflow-y-auto">
           {!value.storeId ? (
             <p className="px-2 py-1.5 text-xs text-faint">{t('comparison.chooseStore')}</p>
           ) : linesLoading ? (
@@ -213,21 +231,26 @@ function ScopeFields({ value, onChange, token, stores, sensors, storesLoading, s
           ))}
         </div>
         <p className="mt-1 text-[11px] text-faint">{t('reports.linesHint')}</p>
-      </div>
+        </div>
+      </details>}
     </div>
   )
 }
 
-function StandardPeriod({ value, onChange }) {
+// end: an extra control at the far end of the period-type row.
+function StandardPeriod({ value, onChange, end }) {
   const { t } = useTranslation()
   return (
     <div className="space-y-3">
-      <div className="overflow-x-auto">
-        <SegmentedControl
-          options={PERIOD_TYPES.map((p) => ({ value: p, label: t(`reports.${p}`) }))}
-          value={value.periodType}
-          onChange={(v) => onChange({ periodType: v })}
-        />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-full overflow-x-auto">
+          <SegmentedControl
+            options={PERIOD_TYPES.map((p) => ({ value: p, label: t(`reports.${p}`) }))}
+            value={value.periodType}
+            onChange={(v) => onChange({ periodType: v })}
+          />
+        </div>
+        {end}
       </div>
       <PeriodInputs periodType={value.periodType} periodState={value.period}
         onChange={(patch) => onChange({ period: { ...value.period, ...patch } })} />
@@ -264,7 +287,7 @@ function EventFields({ value, onChange, savedEvents }) {
   )
 }
 
-function SideColumn({ id, mode, side, resolved, onChange, lists, common }) {
+function SideColumn({ id, mode, side, resolved, onChange, onRemove, lists, common, lineStoreId }) {
   const { t } = useTranslation()
   const storeName = (sid) => lists.stores.find((s) => s.id === sid)?.name
   const normal = mode.period === 'eventNormal' && id === 'a'
@@ -272,12 +295,18 @@ function SideColumn({ id, mode, side, resolved, onChange, lists, common }) {
     <fieldset className="min-w-0 space-y-4">
       <legend className="mb-4 flex items-center gap-2 text-sm font-semibold text-ink">
         <SideBadge id={id} />
-        {t(id === 'a' ? 'comparison.sideA' : 'comparison.sideB')}
+        {sideName(t, id)}
+        {onRemove && (
+          <button type="button" onClick={onRemove} className="rounded p-1 text-muted hover:bg-subtle hover:text-ink"
+            aria-label={t('comparison.removeSide', { side: id.toUpperCase() })} title={t('comparison.removeSide', { side: id.toUpperCase() })}>
+            <X size={14} aria-hidden="true" />
+          </button>
+        )}
         {mode.period === 'eventNormal' && <span className="font-normal text-muted">· {t(normal ? 'comparison.normalPeriod' : 'reports.event')}</span>}
       </legend>
 
       {mode.scope === 'store' && (
-        <ScopeFields value={{ ...side, storeId: resolved.storeId, sensorId: 'all' }} onChange={onChange} storeOnly {...common} />
+        <ScopeFields value={{ ...side, storeId: resolved.storeId, sensorId: 'all' }} onChange={onChange} storeOnly noLines={mode.id === 'peak'} {...common} />
       )}
       {mode.scope === 'sensor' && (
         <FieldRow label={t('common.sensor')}>
@@ -293,7 +322,7 @@ function SideColumn({ id, mode, side, resolved, onChange, lists, common }) {
         <FieldRow label={t('common.countingLine')}>
           <SelectWrapper value={resolved.lineKey} onChange={(v) => onChange({ lineKey: v })}>
             {!resolved.lineKey && <option value="">{t('comparison.chooseLine')}</option>}
-            {lists.lines.map((l) => (
+            {linesOfStore(lists.lines, lineStoreId).map((l) => (
               <option key={lineKeyOf(l)} value={lineKeyOf(l)}>{`${l.line_name} · ${l.sensor_name} · ${l.store_name}`}</option>
             ))}
           </SelectWrapper>
@@ -349,11 +378,12 @@ function summarize(report) {
 }
 
 // B − A with its percentage; wording is neutral (higher/lower), never good/bad.
-function Delta({ a, b, points = false, suffix = '' }) {
+// quiet: an equal pair shows a plain 0 (the table), not the "No difference" label (the cards).
+function Delta({ a, b, points = false, suffix = '', side = 'b', quiet = false }) {
   const { t } = useTranslation()
   const { diff, pct } = difference(a, b)
   if (diff == null) return <span className="text-faint">–</span>
-  if (diff === 0) return <span className="text-muted">{t('comparison.noDifference')}</span>
+  if (diff === 0) return quiet ? <span className="tabular-nums text-faint">0</span> : <span className="text-muted">{t('comparison.noDifference')}</span>
   const sign = diff > 0 ? '+' : '−'
   return (
     <span className="tabular-nums text-ink">
@@ -361,10 +391,19 @@ function Delta({ a, b, points = false, suffix = '' }) {
       {!points && (
         <span className="text-muted"> <bdi>({pct == null ? t('comparison.pctUndefined') : `${sign}${arNum(Math.abs(pct))}%`})</bdi></span>
       )}
-      <span className="ms-1.5 text-xs text-muted">{t(diff > 0 ? 'comparison.bHigher' : 'comparison.bLower')}</span>
+      <span className="ms-1.5 text-xs text-muted">{t(diff > 0 ? 'comparison.higher' : 'comparison.lower', { side: side.toUpperCase() })}</span>
     </span>
   )
 }
+
+// Every other side against A, one line each.
+function Deltas({ values, ...props }) {
+  return sidesOf(values).slice(1).map((id) => (
+    <span key={id} className="block"><Delta a={values.a} b={values[id]} side={id} {...props} /></span>
+  ))
+}
+
+const pick = (s, get) => Object.fromEntries(sidesOf(s).map((id) => [id, get(s[id])]))
 
 function SideSummary({ id, s, label }) {
   const { t } = useTranslation()
@@ -377,7 +416,7 @@ function SideSummary({ id, s, label }) {
   if (r.period_status) warnings.push(t('comparison.incomplete'))
 
   return (
-    <div className="min-w-0 rounded-2xl border border-line bg-white p-4" style={{ borderTop: `3px solid ${SIDE_COLOR[id]}` }}>
+    <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-2">
         <SideBadge id={id} />
         <p className="min-w-0 truncate font-semibold text-ink"><bdi>{label}</bdi></p>
@@ -408,23 +447,45 @@ function SideSummary({ id, s, label }) {
 const tint = (hex, strength) => `${hex}${Math.round(strength * 255).toString(16).padStart(2, '0')}`
 const hourLabel = (h) => `${String(h).padStart(2, '0')}:00–${String((h + 1) % 24).padStart(2, '0')}:00`
 
-function Card({ title, children, footer, wide = false }) {
+function Card({ title, subtitle, children, footer, className = '' }) {
   return (
-    <div className={`min-w-0 rounded-2xl border border-line bg-white p-4 ${wide ? 'lg:col-span-2' : ''}`}>
-      <p className="text-xs font-medium text-muted">{title}</p>
-      <div className="mt-3">{children}</div>
-      {footer && <div className="mt-3 border-t border-subtle pt-2 text-xs">{footer}</div>}
+    <div className={`flex min-w-0 flex-col rounded-2xl border border-line bg-white p-5 ${className}`}>
+      <p className="text-sm font-medium text-ink">{title}</p>
+      {subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}
+      <div className="mt-4 flex-1">{children}</div>
+      {footer && <div className="mt-4 border-t border-subtle pt-3 text-xs">{footer}</div>}
     </div>
+  )
+}
+
+// One headline figure: each side's value, then every side's difference against A.
+function Kpi({ title, values, labels, detail, prominent = false, className = '' }) {
+  return (
+    <Card title={title} className={className} footer={<Deltas values={values} />}>
+      <div className={prominent ? 'space-y-3' : 'space-y-2.5'}>
+        {sidesOf(values).map((id) => (
+          <div key={id} className="flex items-center gap-3">
+            <SideBadge id={id} />
+            <bdi className="min-w-0 flex-1 truncate text-sm text-muted" title={labels[id]}>{labels[id]}</bdi>
+            <span className="shrink-0 text-end">
+              <span className={`block font-semibold tabular-nums tracking-tight text-ink ${prominent ? 'text-3xl' : 'text-xl'}`}><bdi>{fmt(values[id])}</bdi></span>
+              {detail?.(id) && <span className="block text-xs text-muted"><bdi>{detail(id)}</bdi></span>}
+            </span>
+          </div>
+        ))}
+      </div>
+    </Card>
   )
 }
 
 // Two bars on one scale, value printed beside each (the B colour is too light to stand alone on white).
 function HeadToHead({ title, values, labels, format = fmt, suffix = '' }) {
-  const max = Math.max(values.a ?? 0, values.b ?? 0)
+  const ids = sidesOf(values)
+  const max = Math.max(0, ...ids.map((id) => values[id] ?? 0))
   return (
-    <Card title={title} footer={<Delta a={values.a} b={values.b} suffix={suffix} />}>
+    <Card title={title} footer={<Deltas values={values} suffix={suffix} />}>
       <div className="space-y-2.5">
-        {SIDES.map((id) => (
+        {ids.map((id) => (
           <div key={id} className="flex items-center gap-3" title={`${labels[id]}: ${format(values[id])}`}>
             <SideBadge id={id} />
             <div className="h-7 min-w-0 flex-1 rounded-[4px] bg-subtle">
@@ -441,28 +502,33 @@ function HeadToHead({ title, values, labels, format = fmt, suffix = '' }) {
 }
 
 // Hour of day as a heat strip: one row per side, one shared scale, each side's peak outlined.
-function HourStrip({ rows, s, labels, perDayNote }) {
+function HourStrip({ rows, s, labels, perDayNote, className }) {
   const { t } = useTranslation()
-  const max = Math.max(1, ...rows.flatMap((r) => [r.a ?? 0, r.b ?? 0]))
+  const ids = sidesOf(s)
+  const max = Math.max(1, ...rows.flatMap((r) => ids.map((id) => r[id] ?? 0)))
   const cols = { gridTemplateColumns: `2rem repeat(${rows.length}, minmax(0, 1fr))` }
   return (
     <Card
-      title={`${t('reports.metrics.peak_hour')} · ${t('reports.timezone')}${perDayNote ? ` · ${t('comparison.perDayWithData')}` : ''}`}
+      title={t('comparison.peakHourAnalysis')}
+      className={className}
+      subtitle={`${t('reports.metrics.hourly_footfall')} · ${t('reports.timezone')}${perDayNote ? ` · ${t('comparison.perDayWithData')}` : ''}`}
       footer={
         <div className="space-y-1">
-          {SIDES.map((id) => (
+          {ids.map((id) => (
             <p key={id} className="flex items-center gap-2 text-body">
               <SideBadge id={id} />
-              <bdi>{s[id].peak ? `${s[id].peak.label} · ${arNum(s[id].peak.entries)}` : t('reports.noData')}</bdi>
+              {s[id].peak
+                ? <><bdi>{s[id].peak.label}</bdi><span className="ms-auto font-semibold tabular-nums text-ink"><bdi>{arNum(s[id].peak.entries)}</bdi></span></>
+                : <bdi>{t('reports.noData')}</bdi>}
             </p>
           ))}
-          <p><span className="me-1 text-muted">{t('comparison.peakEntries')}:</span><Delta a={s.a.peak?.entries} b={s.b.peak?.entries} /></p>
+          <div><span className="text-muted">{t('comparison.peakEntries')}:</span><Deltas values={pick(s, (x) => x.peak?.entries)} /></div>
         </div>
       }
     >
       {rows.length ? (
         <div dir="ltr" className="space-y-1">
-          {SIDES.map((id) => (
+          {ids.map((id) => (
             <div key={id} className="grid items-center gap-[2px]" style={cols} role="img"
               aria-label={`${labels[id]}: ${s[id].peak ? s[id].peak.label : t('reports.noData')}`}>
               <SideBadge id={id} />
@@ -495,16 +561,17 @@ function GenderSplit({ s, labels }) {
   const parts = [['male', MALE_COLOR, 'male', 'malePct'], ['female_unclassified', FEMALE_COLOR, 'female', 'femalePct']]
   return (
     <Card
-      title={`${L('male')} / ${L('female_unclassified')}*`}
-      footer={<><span className="me-1 text-muted">{t('comparison.femaleShare')}:</span><Delta a={s.a.femalePct} b={s.b.femalePct} points /></>}
+      title={t('comparison.visitorComposition')}
+      subtitle={t('comparison.femaleCombinedNote')}
+      footer={<><span className="text-muted">{t('comparison.femaleShare')}:</span><Deltas values={pick(s, (x) => x.femalePct)} points /></>}
     >
       <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-body">
         {parts.map(([id, color]) => (
-          <span key={id} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />{L(id)}{id === 'female_unclassified' && '*'}</span>
+          <span key={id} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />{L(id)}</span>
         ))}
       </div>
       <div className="space-y-3">
-        {SIDES.map((id) => (
+        {sidesOf(s).map((id) => (
           <div key={id}>
             <div className="flex items-center gap-3">
               <SideBadge id={id} />
@@ -541,7 +608,7 @@ function Coverage({ results, s }) {
         <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-[2px] bg-muted" />{t('comparison.dayWithReadings')}</span>
         <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-[2px] border border-line-strong bg-white" />{t('comparison.dayNoReadings')}</span>
       </div>
-      {SIDES.map((id) => {
+      {sidesOf(s).map((id) => {
         const r = results[id]
         const days = s[id].m?.daily ?? []
         return (
@@ -567,27 +634,62 @@ function Coverage({ results, s }) {
   )
 }
 
-export function Results({ results }) {
+// Daily People In as lines; a null day is a gap (no readings), never a zero. Ringed dot = each side's busiest day.
+function DailyTrend({ daily, series, s, xFormat, tipFormat, xLabel }) {
+  const { t } = useTranslation()
+  const busiestAt = Object.fromEntries(series.map(({ key }) => [key, s[key].m?.daily.findIndex((d) => d.date === s[key].busiest?.date) ?? -1]))
+  const dot = (key, color) => function DayDot({ cx, cy, index, payload }) {
+    if (payload[key] == null || cy == null) return <g key={index} />
+    if (index === busiestAt[key]) return <circle key={index} cx={cx} cy={cy} r={5.5} fill={color} stroke="#fff" strokeWidth={2} />
+    // A day with readings between two gaps has no segment, so it needs a dot to be seen.
+    const alone = daily[index - 1]?.[key] == null && daily[index + 1]?.[key] == null
+    return alone ? <circle key={index} cx={cx} cy={cy} r={3} fill={color} /> : <g key={index} />
+  }
+  return (
+    <div className="h-[300px] w-full sm:h-[340px]" dir="ltr">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={daily} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
+          <CartesianGrid stroke="#EFEBE3" vertical={false} />
+          <XAxis dataKey="i" tickFormatter={xFormat} minTickGap={20} tickLine={false} axisLine={{ stroke: '#E7E2D8' }} tick={axisTick} height={X_AXIS_H} label={xAxisLabel(xLabel)} />
+          <YAxis tickLine={false} axisLine={false} tick={axisTick} width={52} allowDecimals={false} tickFormatter={arNum} />
+          <Tooltip contentStyle={tooltipStyle} labelFormatter={tipFormat}
+            formatter={(v, name) => [v == null ? t('comparison.dayNoReadings') : arNum(v), name]} />
+          {series.map((x) => (
+            <Line key={x.key} dataKey={x.key} name={x.name} stroke={x.color} strokeWidth={2.5} connectNulls={false}
+              dot={dot(x.key, x.color)} activeDot={{ r: 4, strokeWidth: 0 }} isAnimationActive={false} />
+          ))}
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  )
+}
+
+function SectionTitle({ children }) {
+  return <h2 className="pt-2 text-base font-medium text-ink">{children}</h2>
+}
+
+export function Results({ results, peakOnly = false }) {
   const { t } = useTranslation()
   const L = (id) => t(`reports.metrics.${id}`)
   const { labels } = results
-  const s = { a: summarize(results.a), b: summarize(results.b) }
-  const series = SIDES.map((id) => ({ key: id, name: `${id.toUpperCase()} · ${labels[id]}`, color: SIDE_COLOR[id] }))
-  const sameDates = results.a.start_date === results.b.start_date && results.a.end_date === results.b.end_date
+  const ids = sidesOf(results)
+  const s = Object.fromEntries(ids.map((id) => [id, summarize(results[id])]))
+  const series = ids.map((id) => ({ key: id, name: `${id.toUpperCase()} · ${labels[id]}`, color: SIDE_COLOR[id] }))
+  const sameDates = ids.every((id) => results[id].start_date === results.a.start_date && results[id].end_date === results.a.end_date)
   // A side without lines has no period length; only two measured periods can differ in length.
-  const unequal = Boolean(s.a.m && s.b.m) && s.a.av.days !== s.b.av.days
+  const unequal = new Set(ids.filter((id) => s[id].m).map((id) => s[id].av.days)).size > 1
 
   // Daily: aligned by position (day 1, day 2…) so different ranges line up; gaps = no readings.
-  const dayCount = Math.max(s.a.m?.daily.length ?? 0, s.b.m?.daily.length ?? 0)
+  const dayCount = Math.max(...ids.map((id) => s[id].m?.daily.length ?? 0))
   const daily = Array.from({ length: dayCount }, (_, i) => ({
-    i, a: dayValue(results.a, s.a.m, i), b: dayValue(results.b, s.b.m, i),
-    dateA: s.a.m?.daily[i]?.date, dateB: s.b.m?.daily[i]?.date,
+    i,
+    ...Object.fromEntries(ids.flatMap((id) => [[id, dayValue(results[id], s[id].m, i)], [`date_${id}`, s[id].m?.daily[i]?.date]])),
   }))
   const dayTip = (i) => {
     const row = daily[i]
     if (!row) return ''
-    if (sameDates) return formatDateShort(row.dateA)
-    return SIDES.map((id) => `${id.toUpperCase()}: ${row[`date${id.toUpperCase()}`] ? formatDateShort(row[`date${id.toUpperCase()}`]) : '–'}`).join(' · ')
+    if (sameDates) return formatDateShort(row.date_a)
+    return ids.map((id) => `${id.toUpperCase()}: ${row[`date_${id}`] ? formatDateShort(row[`date_${id}`]) : '–'}`).join(' · ')
   }
 
   // Hour of day (Kuwait). Periods of different length compare per day with data.
@@ -596,8 +698,8 @@ export function Results({ results }) {
     const v = x.m.hourly[h].entries
     return unequal ? perDay(v, x.av.withData) : v
   }
-  const allHours = Array.from({ length: 24 }, (_, h) => ({ hour: h, a: hourValue(s.a, h), b: hourValue(s.b, h) }))
-  const activeHours = allHours.filter((r) => r.a || r.b)
+  const allHours = Array.from({ length: 24 }, (_, h) => ({ hour: h, ...pick(s, (x) => hourValue(x, h)) }))
+  const activeHours = allHours.filter((r) => ids.some((id) => r[id]))
   const hourly = activeHours.length ? allHours.slice(activeHours[0].hour, activeHours[activeHours.length - 1].hour + 1) : []
 
   // Second headline: the chosen hour (Hour vs Hour); for single days the peak hour, since per-day equals the total.
@@ -605,88 +707,112 @@ export function Results({ results }) {
   const second = hours
     ? [t('comparison.selectedHour', { hours: hours.a === hours.b ? hourLabel(hours.a) : `${hourLabel(hours.a)} · ${hourLabel(hours.b)}` }),
       { a: s.a.has ? s.a.m.hourly[hours.a].entries : null, b: s.b.has ? s.b.m.hourly[hours.b].entries : null }]
-    : s.a.av.days <= 1 && s.b.av.days <= 1
-      ? [t('comparison.peakEntries'), { a: s.a.peak?.entries ?? null, b: s.b.peak?.entries ?? null }]
-      : [t('comparison.perDay'), { a: s.a.perDay, b: s.b.perDay }]
+    : ids.every((id) => s[id].av.days <= 1)
+      ? [t('comparison.peakEntries'), pick(s, (x) => x.peak?.entries ?? null)]
+      : [t('comparison.perDay'), pick(s, (x) => x.perDay)]
 
   // Only what has no clearer picture stays in the table.
   const rows = [
-    [L('avg_entries_per_active_hour'), (x) => fmt(x.perActiveHour), <Delta a={s.a.perActiveHour} b={s.b.perActiveHour} />],
-    [`${L('exits')} (${t('comparison.secondary')})`, (x) => fmt(x.exits), <Delta a={s.a.exits} b={s.b.exits} />],
-    [L('busiest_day'), (x) => (x.busiest ? `${formatDateShort(x.busiest.date)} · ${arNum(x.busiest.entries)}` : '–'), null],
+    [L('entries'), (x) => fmt(x.entries), <Deltas values={pick(s, (x) => x.entries)} quiet />],
+    [t('comparison.perDay'), (x) => fmt(x.perDay), <Deltas values={pick(s, (x) => x.perDay)} quiet />],
+    [L('avg_entries_per_active_hour'), (x) => fmt(x.perActiveHour), <Deltas values={pick(s, (x) => x.perActiveHour)} quiet />],
+    [L('busiest_day'), (x) => (x.busiest ? `${formatDateShort(x.busiest.date)} · ${arNum(x.busiest.entries)}` : '–'), <Deltas values={pick(s, (x) => x.busiest?.entries ?? null)} quiet />],
     [t('reports.countingLines'), (x) => arNum(x.lines), null],
     [t('reports.sensorReadings'), (x) => arNum(x.readings), null],
+    [t('comparison.dataCoverage'), (x) => (x.m ? t('comparison.coverage', { n: arNum(x.av.withData), days: arNum(x.av.days) }) : t('comparison.noLinesShort')), null],
+    [`${L('exits')} (${t('comparison.secondary')})`, (x) => fmt(x.exits), <Deltas values={pick(s, (x) => x.exits)} quiet />],
   ]
+  const busiestDetail = (id) => s[id].busiest && formatDateShort(s[id].busiest.date)
 
   const notes = [
-    results.identical && t('comparison.identical'),
+    results.identical && t(ids.length > 2 ? 'comparison.identicalSome' : 'comparison.identical'),
     unequal && t('comparison.differentLengths', { a: arNum(s.a.av.days), b: arNum(s.b.av.days) }),
     t('comparison.crossingsNote'),
-    `* ${t('reports.femaleNote')}`,
   ].filter(Boolean)
 
   return (
-    <section className="space-y-4" aria-live="polite">
-      {results.within && <p className="text-sm text-body">{t('comparison.within', { scope: results.within })}</p>}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {SIDES.map((id) => <SideSummary key={id} id={id} s={s[id]} label={labels[id]} />)}
+    <section className="space-y-5" aria-live="polite">
+      <div className="rounded-2xl border border-line bg-white px-5 py-4">
+        {results.within && <p className="mb-3 text-sm text-body">{t('comparison.within', { scope: results.within })}</p>}
+        <div className={`grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2 ${ids.length > 2 ? 'xl:grid-cols-3' : ''}`}>
+          {ids.map((id) => <SideSummary key={id} id={id} s={s[id]} label={labels[id]} />)}
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <HeadToHead title={L('entries')} values={{ a: s.a.entries, b: s.b.entries }} labels={labels} />
-        <HeadToHead title={second[0]} values={second[1]} labels={labels} />
+      {peakOnly ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <HourStrip rows={hourly} s={s} labels={labels} perDayNote={unequal} className="lg:col-span-2" />
+          <Kpi title={t('comparison.peakEntries')} values={pick(s, (x) => x.peak?.entries ?? null)} labels={labels} detail={(id) => s[id].peak?.label} />
+        </div>
+      ) : <>
+      <SectionTitle>{t('comparison.footfallOverview')}</SectionTitle>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <Kpi title={L('entries')} values={pick(s, (x) => x.entries)} labels={labels} prominent className="md:col-span-2" />
+        <Kpi title={second[0]} values={second[1]} labels={labels} />
+        <Kpi title={t('comparison.busiestDay')} values={pick(s, (x) => x.busiest?.entries ?? null)} labels={labels} detail={busiestDetail} />
+      </div>
 
-        {dayCount > 1 && <Panel title={`${L('daily_footfall')} · ${t('reports.timezone')}`} wide>
-          {daily.some((r) => r.a != null || r.b != null) ? (
+      {dayCount > 1 && (
+        <Card title={t('comparison.dailyTrend')} subtitle={`${L('entries')} · ${t('reports.timezone')}`}>
+          {daily.some((r) => ids.some((id) => r[id] != null)) ? (
             <>
-              <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-body">
+              <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-body">
                 {series.map((x) => (
                   <span key={x.key} className="inline-flex min-w-0 items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: x.color }} /><bdi className="truncate">{x.name}</bdi>
+                    <span className="w-4 shrink-0 rounded-full" style={{ background: x.color, height: 3 }} /><bdi className="truncate">{x.name}</bdi>
                   </span>
                 ))}
+                <span className="inline-flex items-center gap-1.5 text-muted">
+                  <span className="h-2.5 w-2.5 rounded-full border-2 border-white bg-muted ring-1 ring-line-strong" />{t('comparison.busiestDay')}
+                </span>
               </div>
-              <FootfallBars data={daily} xKey="i" series={series} tipFormat={dayTip}
-                xFormat={(i) => (sameDates && daily[i]?.dateA ? daily[i].dateA.slice(dayCount <= 31 ? 8 : 5) : arNum(i + 1))} />
+              <DailyTrend daily={daily} series={series} s={s} tipFormat={dayTip}
+                xLabel={sameDates ? t('axis.date') : t('axis.dayOfPeriod')}
+                xFormat={(i) => (sameDates && daily[i]?.date_a ? formatDateShort(daily[i].date_a).replace(/[,،]?\s*[\d٠-٩]{4}$/, '') : arNum(i + 1))} />
               <p className="mt-2 text-[11px] text-muted">
                 {t('comparison.gapsNote')}{!sameDates && ` ${t('comparison.alignedByDay')}`}
               </p>
             </>
           ) : <p className="py-8 text-center text-sm text-faint">{t('reports.noData')}</p>}
           <Coverage results={results} s={s} />
-        </Panel>}
+        </Card>
+      )}
 
+      <SectionTitle>{t('comparison.trafficInsights')}</SectionTitle>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <HourStrip rows={hourly} s={s} labels={labels} perDayNote={unequal} />
         <GenderSplit s={s} labels={labels} />
       </div>
 
+      <SectionTitle>{t('comparison.detailedMetrics')}</SectionTitle>
       <div className="overflow-x-auto rounded-2xl border border-line bg-white">
         <table className="min-w-full text-sm">
           <caption className="sr-only">{t('comparison.tableCaption')}</caption>
-          <thead className="bg-subtle text-[11px] uppercase tracking-[0.1em] text-muted">
+          <thead className="border-b border-line text-xs text-muted">
             <tr>
-              <th scope="col" className="px-4 py-2.5 text-start font-semibold">{t('comparison.metric')}</th>
-              {SIDES.map((id) => (
-                <th key={id} scope="col" className="max-w-[14rem] px-4 py-2.5 text-end font-semibold">
-                  <span className="inline-flex max-w-full items-center gap-1.5 normal-case tracking-normal">
+              <th scope="col" className="px-3 py-3 sm:px-5 text-start font-medium">{t('comparison.metric')}</th>
+              {ids.map((id) => (
+                <th key={id} scope="col" className="max-w-[14rem] px-3 py-3 sm:px-5 text-end font-medium">
+                  <span className="inline-flex max-w-full items-center gap-1.5">
                     <SideBadge id={id} /><bdi className="truncate">{labels[id]}</bdi>
                   </span>
                 </th>
               ))}
-              <th scope="col" className="px-4 py-2.5 text-end font-semibold">{t('comparison.difference')}</th>
+              <th scope="col" className="px-3 py-3 sm:px-5 text-end font-medium">{t('comparison.difference')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-subtle">
             {rows.map(([label, value, delta]) => (
               <tr key={label}>
-                <th scope="row" className="px-4 py-2.5 text-start font-normal text-body">{label}</th>
-                {SIDES.map((id) => <td key={id} className="whitespace-nowrap px-4 py-2.5 text-end tabular-nums text-ink"><bdi>{value(s[id])}</bdi></td>)}
-                <td className="whitespace-nowrap px-4 py-2.5 text-end">{delta ?? <span className="text-faint">–</span>}</td>
+                <th scope="row" className="px-3 py-3.5 sm:px-5 text-start font-normal text-body">{label}</th>
+                {ids.map((id) => <td key={id} className="whitespace-nowrap px-3 py-3.5 sm:px-5 text-end tabular-nums text-ink"><bdi>{value(s[id])}</bdi></td>)}
+                <td className="whitespace-nowrap px-3 py-3.5 sm:px-5 text-end">{delta ?? <span className="text-faint">–</span>}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      </>}
 
       <ul className="space-y-1 text-xs text-muted">
         {notes.map((n) => (
@@ -759,7 +885,7 @@ export function ZoneResults({ results }) {
     ? formatDateShort(results.start) : `${formatDateShort(results.start)} – ${formatDateShort(results.end)}`
   const notes = [
     results.identical && t('comparison.identical'),
-    A('regionAnalyticsDesc'), A('zoneVisitsDef'), A('peakOccupancyDef'), `* ${t('reports.femaleNote')}`,
+    A('zoneVisitsDef'), A('peakOccupancyDef'),
   ].filter(Boolean)
 
   return (
@@ -810,6 +936,9 @@ export default function Comparison({ token }) {
   const { sensors, loading: sensorsLoading, error: sensorsError } = useSensors(token)
   const [form, setForm] = useState(() => initialForm('store'))
   const [state, setState] = useState({ loading: false, error: '', results: null })
+  // With results on screen the setup folds to a one-line summary until "Edit comparison".
+  const [editing, setEditing] = useState(true)
+  const collapsed = Boolean(state.results) && !editing
   const [allLines, setAllLines] = useState([])
   const abortRef = useRef(null)
   const mode = modeOf(form.mode)
@@ -846,7 +975,8 @@ export default function Comparison({ token }) {
     return [...(data.regions ?? [])].sort((x, y) => y.visitors - x.visitors)  // busiest first: default A, B
   }
 
-  const resolved = { a: resolveSide(form, 'a', lists), b: resolveSide(form, 'b', lists) }
+  const ids = sidesOf(form)
+  const resolved = Object.fromEntries(ids.map((id) => [id, resolveSide(form, id, lists)]))
 
   function changeMode(id) {
     abortRef.current?.abort()
@@ -863,6 +993,28 @@ export default function Comparison({ token }) {
     }
     return next
   })
+
+  // The new side starts on the first store not already picked, else on the "choose" placeholder.
+  function addSide() {
+    const used = new Set(ids.map((id) => resolved[id].storeId))
+    const storeId = String(stores.find((x) => !used.has(String(x.id)))?.id ?? '')
+    setForm((prev) => ({ ...prev, [ALL_SIDES[ids.length]]: { ...initialSide(), storeId } }))
+  }
+
+  // Later sides move up one letter so the sides stay A, B, C…
+  function removeSide(id) {
+    setForm((prev) => {
+      const rest = sidesOf(prev).filter((x) => x !== id).map((x) => prev[x])
+      const next = { mode: prev.mode, shared: prev.shared }
+      rest.forEach((side, i) => { next[ALL_SIDES[i]] = side })
+      return next
+    })
+  }
+
+  // Picked lines may belong to another store, so both sides go back to their defaults.
+  const changeLineStore = (storeId) => setForm((prev) => ({
+    ...prev, shared: { ...prev.shared, storeId }, a: { ...prev.a, lineKey: null }, b: { ...prev.b, lineKey: null },
+  }))
 
   function scopeText(r) {
     const store = r.storeId === 'all' ? t('common.allStores') : stores.find((s) => String(s.id) === r.storeId)?.name
@@ -916,12 +1068,12 @@ export default function Comparison({ token }) {
   }
 
   async function handleCompare() {
-    const problem = SIDES.map(validate).find(Boolean)
+    const problem = ids.map(validate).find(Boolean)
     if (problem) {
       setState({ loading: false, results: null, error: problem })
       return
     }
-    const bodies = { a: requestBody(resolved.a), b: requestBody(resolved.b) }
+    const bodies = Object.fromEntries(ids.map((id) => [id, requestBody(resolved[id])]))
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
@@ -939,25 +1091,27 @@ export default function Comparison({ token }) {
             identical: resolved.a.zoneKey === resolved.b.zoneKey,
           },
         })
+        setEditing(false)
         return
       }
-      const [a, b] = await Promise.all(SIDES.map((id) =>
+      const reports = await Promise.all(ids.map((id) =>
         apiPost('/reports/preview', token, bodies[id], { signal: controller.signal })
           .catch((err) => { err.side = id; throw err })))
       const hourA = resolved.a.hour ?? resolved.b.hour, hourB = resolved.b.hour ?? resolved.a.hour
       setState({
         loading: false, error: '',
         results: {
-          a, b,
-          labels: { a: sideLabel('a'), b: sideLabel('b') },
+          ...Object.fromEntries(ids.map((id, i) => [id, reports[i]])),
+          labels: Object.fromEntries(ids.map((id) => [id, sideLabel(id)])),
           within: mode.scope === 'shared' ? scopeText(resolved.a) : null,
           hours: hourA == null ? null : { a: hourA, b: hourB },
-          identical: JSON.stringify(bodies.a) === JSON.stringify(bodies.b),
+          identical: new Set(ids.map((id) => JSON.stringify(bodies[id]))).size < ids.length,
         },
       })
+      setEditing(false)
     } catch (err) {
       if (err.name !== 'AbortError') {
-        const prefix = err.side ? `${t(err.side === 'a' ? 'comparison.sideA' : 'comparison.sideB')}: ` : ''
+        const prefix = err.side ? `${sideName(t, err.side)}: ` : ''
         setState({ loading: false, results: null, error: prefix + (err.message || t('comparison.failed')) })
       }
     }
@@ -969,19 +1123,27 @@ export default function Comparison({ token }) {
     <div className="mx-auto max-w-[1440px] space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-medium leading-9 sm:text-[32px] sm:leading-10 text-ink">{t('comparison.title')}</h1>
+          <h1 className="text-2xl font-medium leading-9 text-ink">{t('comparison.title')}</h1>
           <p className="mt-1 text-sm text-muted">{t(`comparison.modeHelp.${form.mode}`)}</p>
         </div>
-        <div className="w-full sm:w-64">
-          <FieldRow label={t('comparison.mode')}>
-            <SelectWrapper value={form.mode} onChange={changeMode}>
-              {MODES.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {t(`comparison.modes.${m.id}`)}{m.unavailable ? ` (${t('comparison.notAvailable')})` : ''}
-                </option>
-              ))}
-            </SelectWrapper>
-          </FieldRow>
+        <div className="flex w-full flex-wrap items-end justify-end gap-3 sm:w-auto">
+          <div className="w-full sm:w-64">
+            <FieldRow label={t('comparison.mode')}>
+              <SelectWrapper value={form.mode} onChange={changeMode}>
+                {MODES.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {t(`comparison.modes.${m.id}`)}{m.unavailable ? ` (${t('comparison.notAvailable')})` : ''}
+                  </option>
+                ))}
+              </SelectWrapper>
+            </FieldRow>
+          </div>
+          {mode.scope === 'store' && !collapsed && (
+            <button type="button" onClick={addSide} disabled={storesLoading || ids.length >= ALL_SIDES.length} className="btn-secondary h-10">
+              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
+              {t('comparison.addStore')}
+            </button>
+          )}
         </div>
       </header>
 
@@ -993,6 +1155,21 @@ export default function Comparison({ token }) {
             <p>{t(`comparison.unavailable.${form.mode}.body`)}</p>
           </div>
         </section>
+      ) : collapsed ? (
+        <section className="card flex flex-wrap items-center gap-x-6 gap-y-3">
+          {ids.map((id) => (
+            <span key={id} className="inline-flex min-w-0 max-w-full items-center gap-2 text-sm text-ink">
+              <SideBadge id={id} /><bdi className="truncate">{state.results.labels[id]}</bdi>
+            </span>
+          ))}
+          {mode.period === 'shared' && (
+            <span className="text-sm text-muted"><bdi>{periodLabel(resolved.a.start, resolved.a.end, i18n.language)}</bdi></span>
+          )}
+          <button type="button" onClick={() => setEditing(true)} className="btn-secondary ms-auto h-10">
+            <Pencil size={16} strokeWidth={1.5} aria-hidden="true" />
+            {t('comparison.editComparison')}
+          </button>
+        </section>
       ) : (
         <section className="card">
           {(mode.scope === 'shared' || mode.period === 'shared') && (
@@ -1000,32 +1177,43 @@ export default function Comparison({ token }) {
               <p className="mb-3 text-xs font-semibold text-muted">
                 {t(mode.scope === 'shared' ? 'comparison.sharedScope' : 'comparison.sharedPeriod')}
               </p>
-              <div className="max-w-3xl">
+              <div className={mode.scope === 'line' ? '' : 'max-w-3xl'}>
                 {mode.scope === 'shared'
                   ? <ScopeFields value={form.shared} onChange={updateShared} {...common} />
-                  : <StandardPeriod value={form.shared} onChange={updateShared} />}
+                  : <StandardPeriod value={form.shared} onChange={updateShared} end={mode.scope === 'line' && (
+                    <label className="w-full sm:w-64">
+                      <span className="sr-only">{t('common.store')}</span>
+                      <SelectWrapper value={form.shared.storeId} disabled={storesLoading} onChange={changeLineStore}>
+                        <option value="all">{t('common.allStores')}</option>
+                        {stores.map((x) => <option key={x.id} value={String(x.id)}>{x.name}</option>)}
+                      </SelectWrapper>
+                    </label>
+                  )} />}
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
-            {SIDES.map((id) => (
-              <div key={id} className={`min-w-0 ${id === 'b' ? 'border-t border-subtle pt-6 lg:border-t-0 lg:border-s lg:ps-8 lg:pt-0' : ''}`}>
-                <SideColumn id={id} mode={mode} side={form[id]} resolved={resolved[id]} onChange={updateSide(id)} lists={lists} common={common} />
+          <div className={`grid grid-cols-1 ${ids.length > 2 ? 'gap-4 md:grid-cols-2 xl:grid-cols-3' : 'gap-x-8 gap-y-6 md:grid-cols-2'}`}>
+            {ids.map((id) => (
+              <div key={id} className={`min-w-0 ${ids.length > 2 ? 'rounded-lg border border-subtle p-4' : id === 'b' ? 'border-t border-subtle pt-6 md:border-t-0 md:border-s md:ps-8 md:pt-0' : ''}`}>
+                <SideColumn id={id} mode={mode} side={form[id]} resolved={resolved[id]} onChange={updateSide(id)} lists={lists} common={common} lineStoreId={form.shared.storeId}
+                  onRemove={ids.length > 2 ? () => removeSide(id) : undefined} />
               </div>
             ))}
           </div>
 
           <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-subtle pt-5">
-            <button type="button" onClick={handleCompare} disabled={state.loading || !token} className="btn-primary h-10">
+            <p className="me-auto text-xs text-muted">{t(ids.length > 2 ? 'comparison.formulaMulti' : 'comparison.formula')}</p>
+            {ids.length === 2 && (
+              <button type="button" onClick={() => setForm((prev) => ({ ...prev, a: prev.b, b: prev.a }))} className="btn-secondary h-11">
+                <ArrowLeftRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                {t('comparison.swap')}
+              </button>
+            )}
+            <button type="button" onClick={handleCompare} disabled={state.loading || !token} className="btn-primary h-11 px-8">
               {state.loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <GitCompareArrows size={16} strokeWidth={1.5} aria-hidden="true" />}
               {state.loading ? t('comparison.comparing') : t('comparison.compare')}
             </button>
-            <button type="button" onClick={() => setForm((prev) => ({ ...prev, a: prev.b, b: prev.a }))} className="btn-secondary h-10">
-              <ArrowLeftRight size={16} strokeWidth={1.5} aria-hidden="true" />
-              {t('comparison.swap')}
-            </button>
-            <p className="text-xs text-muted">{t('comparison.formula')}</p>
           </div>
         </section>
       )}
@@ -1042,7 +1230,7 @@ export default function Comparison({ token }) {
       )}
 
       {!mode.unavailable && (state.results
-        ? (state.results.kind === 'zone' ? <ZoneResults results={state.results} /> : <Results results={state.results} />)
+        ? (state.results.kind === 'zone' ? <ZoneResults results={state.results} /> : <Results results={state.results} peakOnly={form.mode === 'peak'} />)
         : !state.loading && <p className="text-sm text-muted">{t('comparison.empty')}</p>)}
     </div>
   )

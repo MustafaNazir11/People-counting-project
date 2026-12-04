@@ -12,7 +12,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
-  Legend,
+  LabelList,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -29,11 +29,15 @@ import {
   MALE_COLOR,
   NEUTRAL_FILL,
   PEAK_COLOR,
+  X_AXIS_H,
   axisTick,
   kFormat,
   tooltipStyle,
+  xAxisLabel,
+  yAxisLabel,
 } from './analyticsHelpers'
 import SectionHeading from './SectionHeading'
+import { Donut } from './TrafficDistribution'
 
 // ─── Pictogram silhouettes ────────────────────────────────────────────────────
 export function MaleSilhouette() {
@@ -110,7 +114,7 @@ function GenderTile({ icon: Icon, label, count, percent, color, loading, Silhoue
         </div>
         <div className="h-28 w-14 shrink-0"><Silhouette /></div>
       </div>
-      <div className="h-1 w-full overflow-hidden rounded-full bg-line">
+      <div className="h-3 w-full overflow-hidden rounded-full bg-line">
         <div className="h-full rounded-full" style={{ width: `${Math.min(100, percent)}%`, backgroundColor: color }} />
       </div>
     </div>
@@ -134,8 +138,8 @@ export function GenderDistribution({ totals, loading }) {
     { label: t('analytics.female'), value: femaleCount, color: FEMALE_COLOR },
   ]
   const pieData = [
-    { name: t('analytics.male'),   value: maleCount },
-    { name: t('analytics.female'), value: femaleCount },
+    { key: 'male',   entries: maleCount,   percentage: malePercent },
+    { key: 'female', entries: femaleCount, percentage: femalePercent },
   ]
 
   return (
@@ -166,28 +170,22 @@ export function GenderDistribution({ totals, loading }) {
           ) : chartView === 'bar' ? (
             <div className="h-[180px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={barData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <BarChart data={barData} margin={{ top: 20, right: 8, left: 0, bottom: 0 }}>
                   <CartesianGrid stroke="#F1ECE2" vertical={false} />
-                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} />
-                  <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} allowDecimals={false} width={40} domain={hasData ? [0, 'auto'] : [0, 10]} />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} height={X_AXIS_H} label={xAxisLabel(t('axis.gender'))} />
+                  <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} allowDecimals={false} width={60} domain={hasData ? [0, 'auto'] : [0, 10]} label={yAxisLabel(t('analytics.entries'))} />
                   <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#FAF8F3' }} formatter={(v) => [arNum(v)]} />
-                  <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48}>
+                  <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={80}>
                     {barData.map((entry, i) => <Cell key={i} fill={hasData ? entry.color : '#E7E2D8'} />)}
+                    <LabelList dataKey="value" position="top" formatter={arNum} fill="#253247" fontSize={12} fontWeight={600} />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
           ) : hasData ? (
-            <div className="h-[180px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={pieData} cx="50%" cy="50%" innerRadius={44} outerRadius={68} paddingAngle={2} stroke="#fff" dataKey="value">
-                    {pieData.map((_, i) => <Cell key={i} fill={GENDER_PIE_COLORS[i % GENDER_PIE_COLORS.length]} />)}
-                  </Pie>
-                  <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => [arNum(v), name]} />
-                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: '#788394' }} />
-                </PieChart>
-              </ResponsiveContainer>
+            <div className="flex min-h-[180px] items-center">
+              <Donut items={pieData} colors={GENDER_PIE_COLORS} total={total} names={(key) => t(`analytics.${key}`)}
+                pct={(p) => `${arNum(p.toFixed(1))}%`} centerLabel={t('analytics.entries')} />
             </div>
           ) : (
             <EmptyRing height={180} />
@@ -284,13 +282,14 @@ export function AgeDistribution({ ageDist, loading, title, description, countLab
       ) : (
         <div className="h-[280px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={buckets} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <BarChart data={buckets} margin={{ top: 20, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid stroke="#F1ECE2" vertical={false} />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ ...axisTick, fontSize: 10 }} angle={-20} textAnchor="end" height={52} />
-              <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} allowDecimals={false} width={44} />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ ...axisTick, fontSize: 10 }} angle={-20} textAnchor="end" height={68} label={xAxisLabel(t('axis.ageGroup'))} />
+              <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} allowDecimals={false} width={60} label={yAxisLabel(countLabel)} />
               <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#FAF8F3' }} formatter={(v) => [`${arNum(v)} (${pct(v)})`, countLabel]} />
               <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={44}>
                 {buckets.map((entry) => <Cell key={entry.key} fill={entry.color} />)}
+                <LabelList dataKey="value" position="top" formatter={arNum} fill="#253247" fontSize={12} fontWeight={600} />
               </Bar>
             </BarChart>
           </ResponsiveContainer>
@@ -315,7 +314,7 @@ export function ChildrenAnalytics({ loading, totals }) {
         title={t('analytics.childrenAnalytics')}
         description={t('analytics.childrenAnalyticsDesc')}
       />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
+      <div className="grid grid-cols-2 gap-4">
         {[
           { label: t('analytics.childrenEntries'), icon: ArrowDownRight, value: totals?.childrenIn  ?? 0 },
           { label: t('analytics.childrenExits'),   icon: ArrowUpRight,   value: totals?.childrenOut ?? 0 },
@@ -361,8 +360,8 @@ export function StoreComparisonChart({ data, loading }) {
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid stroke="#F1ECE2" vertical={false} />
-            <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} />
-            <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} width={44} allowDecimals={false} />
+            <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} height={X_AXIS_H} label={xAxisLabel(t('axis.store'))} />
+            <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} width={60} allowDecimals={false} label={yAxisLabel(t('axis.lineCrossings'))} />
             <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#FAF8F3' }} labelStyle={{ color: '#4E5A6B', fontWeight: 500 }} formatter={(v) => [arNum(v), t('analytics.totalPeopleEntered')]} />
             <Bar dataKey="total" radius={[4, 4, 0, 0]} maxBarSize={56}>
               {/* data is sorted by total, so the busiest store leads */}

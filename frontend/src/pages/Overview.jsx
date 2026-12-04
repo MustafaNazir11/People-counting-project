@@ -40,6 +40,7 @@ export default function Overview({ token }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
+  const [liveOccupancy, setLiveOccupancy] = useState(null)
   const { sensors, loading: sensorsLoading, refresh: refreshSensors } = useSensors(token)
   const { stores } = useStores(token)
 
@@ -75,6 +76,20 @@ export default function Overview({ token }) {
     return () => controller.abort()
   }, [token, refreshKey, today, prevWeekStart])
 
+  // Live occupancy is persisted server-side per sensor and carries across days.
+  useEffect(() => {
+    const controller = new AbortController()
+    apiFetch('/sensors/vs125/occupancy', token, { signal: controller.signal })
+      .then((data) => setLiveOccupancy(Array.isArray(data?.sensors) ? data.sensors : []))
+      .catch((err) => {
+        if (err.name !== 'AbortError') {
+          setLiveOccupancy([])
+          setError((e) => e || err.message || 'Could not load occupancy.')
+        }
+      })
+    return () => controller.abort()
+  }, [token, refreshKey])
+
   // Same 5-minute auto-refresh as the Analytics page
   useEffect(() => {
     const id = setInterval(() => setRefreshKey((k) => k + 1), 5 * 60 * 1000)
@@ -92,16 +107,16 @@ export default function Overview({ token }) {
       yesterday: sumDays(readings, yesterday, yesterday),
       week: sumDays(readings, weekStart, today),
       prevWeek: sumDays(readings, prevWeekStart, prevWeekEnd),
-      occupancy: Math.max(0, todayTotals.in - todayTotals.out),
+      occupancy: liveOccupancy && liveOccupancy.reduce((sum, r) => sum + r.occupancy, 0),
       updatedAt: latest,
     }
-  }, [readings, today, yesterday, weekStart, prevWeekStart, prevWeekEnd])
+  }, [readings, liveOccupancy, today, yesterday, weekStart, prevWeekStart, prevWeekEnd])
 
   const dailyData = useMemo(() => {
     const days = Array.from({ length: 7 }, (_, i) => utcDay(i - 6))
     return days.map((d) => {
       const s = sumDays(readings, d, d)
-      return { date: d, label: dateLabel(d), entries: s.in, exits: Math.min(s.out, s.in) }
+      return { date: d, label: dateLabel(d), entries: s.in, exits: s.out }
     })
   }, [readings])
 

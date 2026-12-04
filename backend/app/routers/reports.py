@@ -1,13 +1,14 @@
 import csv
 import io
 import logging
+import smtplib
 from calendar import monthrange
 from datetime import date, datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user
 from app.database import AsyncSessionLocal
 from app.models import Organization, ReportEvent, User
-from app.services import pdf_service
+from app.services import email_service, pdf_service
 from app.services.report_analytics import (
     AGE_BUCKETS,
     COMBINED_LABEL,
@@ -37,6 +38,7 @@ logger = logging.getLogger(__name__)
 
 MetricId = Literal[tuple(METRICS)]  # type: ignore[valid-type]
 MAX_DAYS = 366
+MAX_RECIPIENTS = 10
 
 
 async def get_db():
@@ -248,9 +250,6 @@ async def export_csv(
     row("Period", f"{report['start_date']} to {report['end_date']}")
     row("Timezone", report["timezone"])
     row("Generated (UTC)", report["generated_at"])
-    row("Note", FEMALE_NOTE["en"])
-    if report["combined"]:
-        row("Note", COMBINED_NOTE["en"])
     row()
 
     parts = [("Counting line", l) for l in report["lines"]]
@@ -361,3 +360,36 @@ async def export_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{_filename(req, "pdf")}"'},
     )
+
+
+class EmailReportRequest(ReportRequest):
+    recipients: list[EmailStr] = Field(min_length=1, max_length=MAX_RECIPIENTS)
+    attachment: Literal["pdf", "csv"] = "pdf"
+
+
+@router.post("/email")
+async def email_report(
+    req: EmailReportRequest,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        email_service.smtp_config()  # fail fast, before the report is rendered
+    except email_service.EmailNotConfigured:
+        raise HTTPException(status_code=503, detail="Email is not set up on the server (SMTP settings are missing).")
+    # The same file the download buttons produce.
+    export = export_pdf if req.attachment == "pdf" else export_csv
+    file = await export(req, current_user, db)
+    name = req.report_name or ("تقرير حركة الزوار" if req.language == "ar" else "Visitor Footfall Report")
+    period = req.start_date.isoformat() if req.start_date == req.end_date else f"{req.start_date} to {req.end_date}"
+    recipients = list(dict.fromkeys(str(r).lower() for r in req.recipients))
+    try:
+        await email_service.send_report(
+            recipients, f"{name} · {period}",
+            f"{name}\nPeriod: {period}\n\nThe report is attached. Sent from the People Counting dashboard.",
+            file.body, _filename(req, req.attachment), file.media_type.split(";")[0],
+        )
+    except (smtplib.SMTPException, OSError) as exc:
+        logger.exception("Report email failed")
+        raise HTTPException(status_code=502, detail="The email could not be sent. Please try again later.") from exc
+    return {"sent_to": recipients}

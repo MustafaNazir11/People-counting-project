@@ -29,8 +29,8 @@ import useSavedEvents from '../hooks/useSavedEvents'
 import { arNum } from '../utils/arNum'
 import useStores from '../hooks/useStores'
 import useSensors from '../hooks/useSensors'
-import { COMPARE_COLOR, ENTRY_COLOR, EXIT_COLOR, FEMALE_COLOR, MALE_COLOR, formatDateShort } from '../components/analytics/analyticsHelpers'
-import { initialPeriodState, kuwaitToday, resolvePeriod } from '../utils/periods'
+import { COMPARE_COLOR, ENTRY_COLOR, EXIT_COLOR, FEMALE_COLOR, MALE_COLOR, X_AXIS_H, formatDateShort, xAxisLabel, yAxisLabel } from '../components/analytics/analyticsHelpers'
+import { addDays, initialPeriodState, kuwaitToday, resolvePeriod } from '../utils/periods'
 import { lineKeyOf, toLineKeys } from '../utils/compare'
 
 // ─── Festival / event configuration ────────────────────────────────────────
@@ -53,8 +53,8 @@ export const METRIC_GROUPS = [
   { groupKey: 'metricDemographics',   metrics: ['male', 'female_unclassified', 'group_arrivals'] }, // age_distribution hidden until validated
   { groupKey: 'metricGroupSecondary', metrics: ['exits', 'avg_entries_per_active_hour', 'in_vs_out', 'period_comparison'] },
 ]
-const ALL_METRIC_IDS = METRIC_GROUPS.flatMap((g) => g.metrics)
-const DEFAULT_METRICS = ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall', 'male', 'female_unclassified']
+export const ALL_METRIC_IDS = METRIC_GROUPS.flatMap((g) => g.metrics)
+export const DEFAULT_METRICS = ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall', 'male', 'female_unclassified']
 
 // ─── Static fallback rows (kept intact) ────────────────────────────────────
 const STATIC_ROWS = [
@@ -232,7 +232,7 @@ export function PeriodInputs({ periodType, periodState, onChange }) {
 
 // Metric selector ─────────────────────────────────────────────────────────────
 
-function MetricSelector({ selected, onToggle }) {
+export function MetricSelector({ selected, onToggle }) {
   const { t } = useTranslation()
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -268,7 +268,7 @@ function MetricSelector({ selected, onToggle }) {
 // Event selector ──────────────────────────────────────────────────────────────
 
 const isSavedId = (id) => String(id).startsWith('saved:')
-const eventRange = (start, end) => (!start ? '' : start === end ? formatDateShort(start) : `${formatDateShort(start)} – ${formatDateShort(end)}`)
+export const eventRange = (start, end) => (!start ? '' : start === end ? formatDateShort(start) : `${formatDateShort(start)} – ${formatDateShort(end)}`)
 
 // Event list with each event's dates; saved events can be deleted from the list when onDelete is given.
 // A custom listbox because a native <select> cannot hold a delete button per option.
@@ -337,7 +337,7 @@ function EventDropdown({ value, onChange, savedEvents, onDelete }) {
 }
 
 // In-page confirmation (native <dialog>: backdrop, Escape and focus trap come built in).
-function ConfirmDialog({ open, title, message, confirmLabel, onConfirm, onCancel, busy }) {
+export function ConfirmDialog({ open, title, message, confirmLabel, onConfirm, onCancel, busy }) {
   const { t } = useTranslation()
   const ref = useRef(null)
   useEffect(() => {
@@ -369,7 +369,7 @@ function ConfirmDialog({ open, title, message, confirmLabel, onConfirm, onCancel
   )
 }
 
-function EventEditor({ mode, initial, onSave, onCancel, busy }) {
+export function EventEditor({ mode, initial, onSave, onCancel, busy }) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState(initial)
   const valid = Boolean(draft.name.trim() && draft.start && draft.end && draft.start <= draft.end)
@@ -487,7 +487,8 @@ export function EventSelector({
 const num = (v) => (v == null ? '–' : arNum(v))
 const pct = (v) => (v == null ? '–' : `${arNum(v)}%`)
 const growth = (v) => (v == null ? '–' : `${v > 0 ? '+' : ''}${arNum(v)}%`)
-const comparable = (r, m) => m.previous?.readings > 0 && !r.period_status
+// Period comparison is shown only like-for-like: complete period, previous data and a growth figure.
+const comparable = (r, m) => m.previous?.readings > 0 && !r.period_status && m.previous.entries_growth_pct != null
 
 export function Panel({ title, wide, children }) {
   return (
@@ -511,15 +512,15 @@ export function HBar({ label, value, max, color, suffix }) {
 }
 
 // series: [{ key, name, color }]; the default is the single People In series used by reports.
-export function FootfallBars({ data, xKey, xFormat, tipFormat, series = [{ key: 'entries', color: COLORS.blue }] }) {
+export function FootfallBars({ data, xKey, xFormat, tipFormat, xLabel, yLabel, series = [{ key: 'entries', color: COLORS.blue }] }) {
   const multi = series.length > 1
   return (
-    <div className="h-[200px] w-full" dir="ltr">
+    <div className="h-[240px] w-full" dir="ltr">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barGap={2}>
           <CartesianGrid stroke="#FAF8F3" vertical={false} />
-          <XAxis dataKey={xKey} tickFormatter={xFormat} minTickGap={6} tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} />
-          <YAxis tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} width={36} allowDecimals={false} tickFormatter={arNum} />
+          <XAxis dataKey={xKey} tickFormatter={xFormat} minTickGap={6} tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} height={X_AXIS_H} label={xAxisLabel(xLabel)} />
+          <YAxis tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} width={56} allowDecimals={false} tickFormatter={arNum} label={yAxisLabel(yLabel)} />
           <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => (multi ? [v == null ? '–' : arNum(v), name] : [arNum(v)])} labelFormatter={tipFormat} />
           {series.map((s) => (
             <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={multi ? 18 : 36} />
@@ -540,9 +541,8 @@ function KpiCards({ m, r }) {
   if ('avg_entries_per_active_hour' in m) cards.push([L('avg_entries_per_active_hour'), num(m.avg_entries_per_active_hour), `${num(m.active_hours)} ${t('reports.activeHours')}`, COLORS.teal])
   if ('exits' in m) cards.push([L('exits'), num(m.exits), '', COLORS.exits])
   if ('group_arrivals' in m) cards.push([L('group_arrivals'), num(m.group_arrivals), '', COLORS.purple])
-  if ('previous' in m) {
-    const ok = comparable(r, m)
-    cards.push([L('period_comparison'), ok ? growth(m.previous.entries_growth_pct) : t('reports.na'), `${t('reports.previous')}: ${ok ? num(m.previous.entries) : t('reports.na')}`, COLORS.purple])
+  if ('previous' in m && comparable(r, m)) {
+    cards.push([L('period_comparison'), growth(m.previous.entries_growth_pct), `${t('reports.previous')}: ${num(m.previous.entries)}`, COLORS.purple])
   }
   if (!cards.length) return null
   return (
@@ -568,6 +568,7 @@ function MetricPanels({ m, r }) {
       {'hourly' in m && (
         <Panel title={`${L('hourly_footfall')} · ${t('reports.timezone')}`}>
           {hours.length ? <FootfallBars data={hours} xKey="hour" xFormat={(h) => String(h).padStart(2, '0')}
+              xLabel={t('axis.hourKuwait')} yLabel={L('entries')}
               tipFormat={(h) => `${String(h).padStart(2, '0')}:00–${String((h + 1) % 24).padStart(2, '0')}:00`} />
             : <p className="py-8 text-center text-sm text-faint">{t('reports.noData')}</p>}
         </Panel>
@@ -575,13 +576,13 @@ function MetricPanels({ m, r }) {
       {('male' in m || 'female_unclassified' in m) && (
         <Panel title={[('male' in m) && L('male'), ('female_unclassified' in m) && L('female_unclassified')].filter(Boolean).join(' / ')}>
           {'male' in m && <HBar label={L('male')} value={m.male} max={m.male + (m.female_unclassified ?? 0)} color={COLORS.blue} suffix={` · ${pct(m.male_pct)}`} />}
-          {'female_unclassified' in m && <HBar label={`${L('female_unclassified')}*`} value={m.female_unclassified} max={(m.male ?? 0) + m.female_unclassified} color={COLORS.female} suffix={` · ${pct(m.female_unclassified_pct)}`} />}
-          {'female_unclassified' in m && <p className="mt-2 text-[11px] text-muted">* {t('reports.femaleNote')}</p>}
+          {'female_unclassified' in m && <HBar label={L('female_unclassified')} value={m.female_unclassified} max={(m.male ?? 0) + m.female_unclassified} color={COLORS.female} suffix={` · ${pct(m.female_unclassified_pct)}`} />}
         </Panel>
       )}
       {'daily' in m && (
         <Panel title={`${L('daily_footfall')} · ${t('reports.timezone')}`} wide>
-          <FootfallBars data={r.period_status ? m.daily.filter((d) => d.date <= r.today_local) : m.daily} xKey="date" xFormat={(d) => String(d).slice(m.daily.length <= 31 ? 8 : 5)} tipFormat={formatDateShort} />
+          <FootfallBars data={r.period_status ? m.daily.filter((d) => d.date <= r.today_local) : m.daily} xKey="date" xFormat={(d) => String(d).slice(m.daily.length <= 31 ? 8 : 5)} tipFormat={formatDateShort}
+            xLabel={t('axis.date')} yLabel={L('entries')} />
         </Panel>
       )}
       {'exits' in m && 'entries' in m && (
@@ -590,11 +591,11 @@ function MetricPanels({ m, r }) {
           <HBar label={L('exits')} value={m.exits} max={Math.max(m.entries, m.exits)} color={COLORS.exits} />
         </Panel>
       )}
-      {'previous' in m && (
+      {'previous' in m && comparable(r, m) && (
         <Panel title={L('period_comparison')}>
           <HBar label={t('reports.current')} value={m.entries} max={Math.max(m.entries, m.previous.entries)} color={COLORS.purple} />
-          {comparable(r, m) && <HBar label={t('reports.previous')} value={m.previous.entries} max={Math.max(m.entries, m.previous.entries)} color={COLORS.previous} />}
-          <p className="text-xs text-muted">{t('reports.change')}: <span className="font-semibold text-ink">{comparable(r, m) ? growth(m.previous.entries_growth_pct) : t('reports.na')}</span></p>
+          <HBar label={t('reports.previous')} value={m.previous.entries} max={Math.max(m.entries, m.previous.entries)} color={COLORS.previous} />
+          <p className="text-xs text-muted">{t('reports.change')}: <span className="font-semibold text-ink">{growth(m.previous.entries_growth_pct)}</span></p>
         </Panel>
       )}
       {'age_dist' in m && (
@@ -606,14 +607,14 @@ function MetricPanels({ m, r }) {
         <Panel title={L('weekly_footfall')}>
           <table className="min-w-full text-sm">
             <thead><tr className="text-[11px] uppercase tracking-[0.1em] text-muted">
-              <th className="py-1.5 text-start font-semibold">{t('reports.weekStarting')}</th>
+              <th className="py-1.5 text-start font-semibold">{t('reports.week')}</th>
               <th className="py-1.5 text-end font-semibold">{L('entries')}</th>
               <th className="py-1.5 text-end font-semibold">{t('reports.days')}</th>
             </tr></thead>
             <tbody className="divide-y divide-subtle">
               {m.weekly.map((w) => (
                 <tr key={w.week_start}>
-                  <td className="py-1.5">{formatDateShort(w.week_start)}</td>
+                  <td className="py-1.5">{eventRange(w.week_start, addDays(w.week_start, w.days_in_period - 1))}</td>
                   <td className="py-1.5 text-end tabular-nums">{num(w.entries)}</td>
                   <td className="py-1.5 text-end tabular-nums">{num(w.days_in_period)}</td>
                 </tr>
@@ -691,7 +692,7 @@ function ReportPreview({ result, onClearReport }) {
           </div>
           <h2 className="mt-1.5 break-words text-xl font-semibold tracking-[-0.03em] text-ink">{result.report_name}</h2>
           <p className="mt-1 text-sm text-muted">
-            {formatDateShort(result.start_date)} – {formatDateShort(result.end_date)} · {t('reports.timezone')}
+            {formatDateShort(result.start_date)} – {formatDateShort(result.end_date)}
             {stores && ` · ${stores}`}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -700,7 +701,6 @@ function ReportPreview({ result, onClearReport }) {
                 {t(result.period_status === 'month_to_date' ? 'reports.monthToDate' : 'reports.periodToDate')}
               </span>
             )}
-            {t('reports.dataThrough')}: <bdi>{result.data_through ? result.data_through.replace('T', ' ').slice(0, 16) : t('reports.na')}</bdi>
           </p>
         </div>
         <button type="button" onClick={onClearReport}
@@ -718,9 +718,6 @@ function ReportPreview({ result, onClearReport }) {
 
       {combined && (
         <section className="space-y-3">
-          <div className="rounded-xl border border-blue-line bg-blue-soft px-4 py-3 text-sm text-navy">
-            <span className="font-semibold">{t('reports.combinedLabel')}.</span> {t('reports.combinedNote')}
-          </div>
           <div className="overflow-x-auto rounded-2xl border border-line">
             <table className="min-w-full text-sm">
               <thead className="bg-subtle text-[11px] uppercase tracking-[0.1em] text-muted">
@@ -772,7 +769,8 @@ function ReportPreview({ result, onClearReport }) {
 
 // ─── Main component ──────────────────────────────────────────────────────────
 
-export default function Reports({ token, onOpenAnalytics }) {
+// initialEvent: a saved event to open with (from the Events page).
+export default function Reports({ token, onOpenAnalytics, initialEvent = null }) {
   const { t, i18n } = useTranslation()
 
   // ── Store / sensor / line ──────────────────────────────────────────────────
@@ -862,7 +860,7 @@ export default function Reports({ token, onOpenAnalytics }) {
 
   // ── Report mode ────────────────────────────────────────────────────────────
   // 'standard' or 'event'
-  const [reportMode, setReportMode] = useState('standard')
+  const [reportMode, setReportMode] = useState(initialEvent ? 'event' : 'standard')
 
   // ── Period state ───────────────────────────────────────────────────────────
   const [periodType, setPeriodType] = useState('month')
@@ -885,12 +883,14 @@ export default function Reports({ token, onOpenAnalytics }) {
   }
 
   // ── Event state ────────────────────────────────────────────────────────────
-  const [eventId, setEventId] = useState('diwali')
-  const [eventDates, setEventDatesRaw] = useState({
-    start: FESTIVAL_EVENTS.find((e) => e.id === 'diwali')?.startDate ?? '',
-    end:   FESTIVAL_EVENTS.find((e) => e.id === 'diwali')?.endDate   ?? '',
-  })
-  const [customEventName, setCustomEventName] = useState('')
+  const [eventId, setEventId] = useState(initialEvent ? `saved:${initialEvent.id}` : 'diwali')
+  const [eventDates, setEventDatesRaw] = useState(initialEvent
+    ? { start: initialEvent.start_date, end: initialEvent.end_date }
+    : {
+      start: FESTIVAL_EVENTS.find((e) => e.id === 'diwali')?.startDate ?? '',
+      end:   FESTIVAL_EVENTS.find((e) => e.id === 'diwali')?.endDate   ?? '',
+    })
+  const [customEventName, setCustomEventName] = useState(initialEvent?.name ?? '')
 
   // Saved events: named date ranges stored per organization (GET/POST/PUT/DELETE /reports/events).
   const savedEventsApi = useSavedEvents(token)
@@ -1122,8 +1122,8 @@ export default function Reports({ token, onOpenAnalytics }) {
       {/* ── Existing summary cards (unchanged) ── */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {[
-          { label: t('reports.totalEntries') + (summary.combined ? ` · ${t('reports.combinedLabel')}` : ''), value: num(summary.totalEntries) },
-          { label: t('reports.totalExits') + (summary.combined ? ` · ${t('reports.combinedLabel')}` : ''),   value: num(summary.totalExits) },
+          { label: t('reports.totalEntries'), value: num(summary.totalEntries) },
+          { label: t('reports.totalExits'),   value: num(summary.totalExits) },
           { label: t('reports.activeSensors'), value: arNum(summary.activeSensors) },
         ].map((item) => (
           <div key={item.label} className="rounded-2xl border border-line bg-subtle p-5">

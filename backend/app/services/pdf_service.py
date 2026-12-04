@@ -150,7 +150,7 @@ def visible_weeks(r: dict, m: dict) -> list:
     out = []
     for w in m.get("weekly", []):
         ws = date.fromisoformat(w["week_start"])
-        last = min(ws + timedelta(days=6 - ws.weekday()), end)
+        last = min(ws + timedelta(days=6), end)
         if last >= ws:
             out.append({**w, "week_end": last.isoformat(), "days_in_period": (last - ws).days + 1})
     return out
@@ -163,7 +163,7 @@ DAY_NAMES = {  # keyed by report_analytics.DAY_KEYS
            "friday": "الجمعة", "saturday": "السبت", "sunday": "الأحد", "weekdays": "أيام الأسبوع", "weekend": "عطلة نهاية الأسبوع"},
 }
 # Mirror DAY_COLORS / WEEKPART_COLORS in frontend analyticsHelpers.js so a weekday has one colour everywhere.
-DAY_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]
+DAY_COLORS = ["#6a4ce2", "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]  # Sunday first
 WEEKPART_COLORS = ["#17263C", "#C6A15B"]
 
 
@@ -249,8 +249,8 @@ def _line_insights(report: dict, lang: str) -> list[str]:
         return out + ["لم تُسجَّل أي قراءات خلال الفترة المحددة." if ar else "No readings were recorded for the selected period."]
     if "entries" in sel:
         if multi:
-            out.append(f"إجمالي الدخول عبر الخطوط: {fmt_num(m['entries'])} عبر {len(report['lines'])} خطوط عدّ (قد يُحتسب الشخص الواحد على أكثر من خط)." if ar else
-                       f"Total line entries: {fmt_num(m['entries'])} across {len(report['lines'])} counting lines (one person may be counted on more than one line).")
+            out.append(f"إجمالي الزوار: {fmt_num(m['entries'])} عبر {len(report['lines'])} خطوط عدّ." if ar else
+                       f"Total visitors: {fmt_num(m['entries'])} across {len(report['lines'])} counting lines.")
             top = max(report["lines"], key=lambda l: l["metrics"]["entries"])
             out.append(f"أعلى خط عدّ في الدخول: {top['line_name']} ({fmt_num(top['metrics']['entries'])})." if ar else
                        f"Counting line with the most people in: {top['line_name']} ({fmt_num(top['metrics']['entries'])}).")
@@ -280,13 +280,7 @@ def _line_insights(report: dict, lang: str) -> list[str]:
     if "period_comparison" in sel:
         prev = f"{fmt_date(report['previous_start_date'], lang)} – {fmt_date(report['previous_end_date'], lang)}"
         g = m["previous"]["entries_growth_pct"]
-        if report.get("period_status"):
-            out.append(f"الفترة لم تكتمل بعد؛ المقارنة مع الفترة السابقة الكاملة ({prev}) غير متاحة لأنها ليست مقارنة متكافئة." if ar else
-                       f"The period is still in progress, so comparison with the complete previous period ({prev}) is N/A (not like-for-like).")
-        elif not has_previous(m) or g is None:
-            out.append(f"لا توجد بيانات للفترة السابقة ({prev})؛ المقارنة غير متاحة." if ar else
-                       f"No data for the previous period ({prev}); comparison is N/A.")
-        else:
+        if comparable(report, m) and g is not None:
             out.append(f"تغيّر عدد الداخلين بنسبة {g:+}% مقارنة بالفترة السابقة ({prev})." if ar else
                        f"People in changed by {g:+}% compared with the previous period ({prev}).")
     if "traffic_distribution" in sel and show_distribution(report):
@@ -316,21 +310,20 @@ HEAT_OPACITY = [0.10, 0.30, 0.52, 0.76, 1.0]  # level 0 (readings, nobody in) ..
 V = {
     "en": {
         "brand": "People Counting", "report": "Visitor Report", "highlights_month": "Monthly Highlights",
-        "highlights": "Highlights", "people_in": "People In", "crossings_in": "Total Line Entries",
-        "crossings_note": "One person may be counted on more than one line.",
+        "highlights": "Highlights", "people_in": "People In", "crossings_in": "Total Visitors",
+        
         "busiest_hour": "Busiest Hour", "busiest_day": "Busiest day", "avg": "Average per Active Hour",
         "avg_unit": "Visitors per active hour", "visitors_recorded": "{n} visitors recorded",
-        "people": "people", "lines": "Total Lines", "total": "Total Line Entries",
+        "people": "people", "lines": "Total Lines", "total": "Total Visitors",
         "not_unique": "not unique visitors", "busiest_line": "Busiest line",
         "when": "Visitor analysis details", "by_hour": "Visitors by hour",
         "axis_hour": "Hour of day (Kuwait time)", "axis_visitors": "Visitors", "by_day": "Visitor History Report By Days",
         "by_week": "Visitor History by Weeks", "week_n": "Week {i}", "total_visitors": "Total Visitors",
         "who": "Demographic Report", "male": "Male", "female": "Female / Unclassified",
-        "female_note": "Female / Unclassified includes visitors the sensor could not confidently classify.",
+        
         "each_figure": "Each figure = 10% of people in", "walked_in": "Walked in", "walked_out": "Walked out",
         "groups": "group arrivals", "groups_note": "events, not people",
-        "vs_prev": "vs previous period", "cmp_na": "Comparison: N/A", "cmp_na_prev": "no previous data",
-        "cmp_na_partial": "period still in progress",
+        "vs_prev": "vs previous period",
         "kuwait": "Kuwait time", "data_through": "Data through", "recorded": "Data recorded",
         "readings": "readings", "days_with_data": "days with data", "of": "of",
         "month_to_date": "Month-to-Date", "period_to_date": "Period-to-Date",
@@ -341,8 +334,8 @@ V = {
         "period_label": "Reporting period", "downloaded_by": "Downloaded by",
         "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
         "distribution": "Traffic Distribution", "weekday_weekend": "Weekdays vs Weekend",
-        "by_dow": "Traffic by Day of Week", "share_note": "Share of People In for the selected period, Kuwait time",
-        "share_note_multi": "Share of total line entries (one person may be counted on more than one line), Kuwait time",
+        "by_dow": "Traffic by Day of Week", "n_entries": "{n} entries", "busiest_dow": "Busiest day", "share_note": "Share of People In for the selected period, Kuwait time",
+        
         "zones_title": "Zone Analysis", "zone_visits": "Zone Visits", "dwell_sessions": "dwell sessions",
         "avg_daily_visits": "Avg Daily Zone Visits", "per_day": "zone visits per day", "peak_occ": "Peak Occupancy",
         "at_once": "people in the zone at once", "busiest_zone_hour": "Busiest Hour", "by_visits": "by zone visits",
@@ -357,21 +350,20 @@ V = {
     },
     "ar": {
         "brand": "People Counting", "report": "تقرير الزوار", "highlights_month": "أبرز أرقام الشهر",
-        "highlights": "أبرز الأرقام", "people_in": "الداخلون", "crossings_in": "إجمالي الدخول عبر الخطوط",
-        "crossings_note": "قد يُحتسب الشخص الواحد على أكثر من خط.",
+        "highlights": "أبرز الأرقام", "people_in": "الداخلون", "crossings_in": "إجمالي الزوار",
+        
         "busiest_hour": "أكثر ساعة ازدحاماً", "busiest_day": "أكثر يوم ازدحاماً", "avg": "المتوسط لكل ساعة نشطة",
         "avg_unit": "زائر لكل ساعة نشطة", "visitors_recorded": "عدد الزوار المسجلين: {n}",
-        "people": "شخص", "lines": "إجمالي الخطوط", "total": "إجمالي الدخول عبر الخطوط",
+        "people": "شخص", "lines": "إجمالي الخطوط", "total": "إجمالي الزوار",
         "not_unique": "ليسوا زواراً فريدين", "busiest_line": "الخط الأكثر ازدحاماً",
         "when": "تفاصيل تحليل الزوار", "by_hour": "الزوار حسب الساعة",
         "axis_hour": "ساعة اليوم (بتوقيت الكويت)", "axis_visitors": "الزوار", "by_day": "سجل الزوار حسب الأيام",
         "by_week": "سجل الزوار حسب الأسابيع", "week_n": "الأسبوع {i}", "total_visitors": "إجمالي الزوار",
         "who": "التقرير الديموغرافي", "male": "ذكور", "female": "إناث / غير مصنفين",
-        "female_note": "تشمل فئة الإناث / غير المصنفين الزوار الذين لم يتمكن المستشعر من تصنيفهم بثقة.",
+        
         "each_figure": "كل شكل = 10% من الداخلين", "walked_in": "دخلوا", "walked_out": "خرجوا",
         "groups": "مرات وصول مجموعات", "groups_note": "أحداث وليست أشخاصاً",
-        "vs_prev": "مقارنة بالفترة السابقة", "cmp_na": "المقارنة: غير متاحة", "cmp_na_prev": "لا توجد بيانات سابقة",
-        "cmp_na_partial": "الفترة لم تكتمل بعد",
+        "vs_prev": "مقارنة بالفترة السابقة",
         "kuwait": "توقيت الكويت", "data_through": "البيانات حتى", "recorded": "البيانات المسجلة",
         "readings": "قراءة", "days_with_data": "أيام بها بيانات", "of": "من",
         "month_to_date": "منذ بداية الشهر حتى تاريخه", "period_to_date": "حتى تاريخه",
@@ -382,8 +374,8 @@ V = {
         "period_label": "فترة التقرير", "downloaded_by": "تم التنزيل بواسطة",
         "weekdays": ["أحد", "إثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"],
         "distribution": "توزيع الحركة", "weekday_weekend": "أيام الأسبوع مقابل عطلة نهاية الأسبوع",
-        "by_dow": "الحركة حسب أيام الأسبوع", "share_note": "النسبة من الداخلين خلال الفترة المحددة، بتوقيت الكويت",
-        "share_note_multi": "النسبة من إجمالي الدخول عبر الخطوط (قد يُحتسب الشخص الواحد على أكثر من خط)، بتوقيت الكويت",
+        "by_dow": "الحركة حسب أيام الأسبوع", "n_entries": "{n} داخلين", "busiest_dow": "أكثر الأيام ازدحامًا", "share_note": "النسبة من الداخلين خلال الفترة المحددة، بتوقيت الكويت",
+        
         "zones_title": "تحليل المناطق", "zone_visits": "زيارات المناطق", "dwell_sessions": "جلسات مكوث",
         "avg_daily_visits": "متوسط الزيارات اليومية", "per_day": "زيارة للمناطق يومياً", "peak_occ": "ذروة الإشغال",
         "at_once": "شخص في المنطقة في وقت واحد", "busiest_zone_hour": "أكثر ساعة نشاطاً", "by_visits": "حسب زيارات المناطق",
@@ -562,21 +554,55 @@ def bars(values, labels, color, width=680, height=180, x_title="", y_title="", m
     return Markup("".join(out))
 
 
-def donut(items: list[dict], colors: list[str], total_label: str, size: int = 150) -> Markup:
-    """Donut of entry shares; a 2px white gap separates slices. Percentages live in the HTML legend."""
+def spread(ys: list[float], gap: float, lo: float, hi: float) -> list[float]:
+    """Sorted label ys pushed apart by at least gap and kept inside [lo, hi] (moved as little as possible)."""
+    out: list[float] = []
+    for y in ys:
+        out.append(max(y, out[-1] + gap) if out else max(y, lo))
+    if out and out[-1] > hi:
+        out[-1] = hi
+        for i in range(len(out) - 2, -1, -1):
+            out[i] = min(out[i], out[i + 1] - gap)
+    return out
+
+
+def donut_labels(fracs: list[float], cx: float, cy: float, R: float, gap: float, lo: float, hi: float) -> list[dict]:
+    """Outside label per slice: anchor on the slice's outer edge at its mid-angle, a radial elbow, then a
+    horizontal run to the label on that slice's side. Labels on one side never overlap (spread)."""
+    labels, a0 = [], 0.0
+    for i, f in enumerate(fracs):
+        m = a0 + math.pi * f  # mid-angle, clockwise from 12 o'clock (same as the slices)
+        a0 += 2 * math.pi * f
+        s, c = math.sin(m), math.cos(m)
+        labels.append({"i": i, "right": s >= -1e-9, "ax": cx + (R + 1) * s, "ay": cy - (R + 1) * c,
+                       "ex": cx + (R + 9) * s, "y": cy - (R + 9) * c})
+    for right in (True, False):
+        side = sorted((l for l in labels if l["right"] == right), key=lambda l: l["y"])
+        for l, y in zip(side, spread([l["y"] for l in side], gap, lo, hi)):
+            l["y"] = y
+    return sorted(labels, key=lambda l: l["i"])
+
+
+def donut(items: list[dict], colors: list[str], total_label: str, names: dict) -> Markup:
+    """Donut of entry shares (2px white gap between slices) with outside labels on thin leader lines."""
     total = sum(i["entries"] for i in items)
-    c, R, r = 60, 56, 36
-    pt = lambda a, rad: (c + rad * math.sin(a), c - rad * math.cos(a))
-    out = [f'<svg viewBox="0 0 120 120" width="{size}" height="{size}" direction="ltr" {_SVG_FONT}>']
+    font, R, r, H = 11, 56, 36, 164
+    texts = [(names[i["key"]], fmt_pct(i["percentage"])) for i in items]
+    # Wide enough for the longest label on either side (estimated glyph width), so nothing is cut off.
+    label_w = max(len(n) + len(p) + 1 for n, p in texts) * font * 0.56
+    cx, cy = round(max(160, R + 25 + label_w + 4)), H / 2
+    W = 2 * cx
+    pt = lambda a, rad: (cx + rad * math.sin(a), cy - rad * math.cos(a))
+    out = [f'<svg viewBox="0 0 {W} {H}" width="100%" direction="ltr" {_SVG_FONT}>']
     if not total:
-        out.append(f'<circle cx="{c}" cy="{c}" r="{(R + r) / 2}" fill="none" stroke="{RULE}" stroke-width="{R - r}"/>')
+        out.append(f'<circle cx="{cx}" cy="{cy}" r="{(R + r) / 2}" fill="none" stroke="{RULE}" stroke-width="{R - r}"/>')
     a0 = 0.0
     for it, col in zip(items, colors):
         if not total or not it["entries"]:
             continue
         frac = it["entries"] / total
         if frac > 0.9999:
-            out.append(f'<circle cx="{c}" cy="{c}" r="{(R + r) / 2}" fill="none" stroke="{col}" stroke-width="{R - r}"/>')
+            out.append(f'<circle cx="{cx}" cy="{cy}" r="{(R + r) / 2}" fill="none" stroke="{col}" stroke-width="{R - r}"/>')
             break
         a1 = a0 + 2 * math.pi * frac
         big = 1 if frac > 0.5 else 0
@@ -584,8 +610,18 @@ def donut(items: list[dict], colors: list[str], total_label: str, size: int = 15
         out.append(f'<path d="M{x0:.2f},{y0:.2f} A{R},{R} 0 {big} 1 {x1:.2f},{y1:.2f} L{x2:.2f},{y2:.2f} '
                    f'A{r},{r} 0 {big} 0 {x3:.2f},{y3:.2f} Z" fill="{col}" stroke="#fff" stroke-width="1.5"/>')
         a0 = a1
-    out.append(f'<text x="{c}" y="{c + 2}" text-anchor="middle" font-size="15" font-weight="700" fill="{INK}">{fmt_num(total)}</text>'
-               f'<text x="{c}" y="{c + 14}" text-anchor="middle" font-size="7.5" fill="{MUTED}">{escape(total_label)}</text></svg>')
+    if total:
+        for l in donut_labels([i["entries"] / total for i in items], cx, cy, R, 13, 9, H - 6):
+            it, sign = items[l["i"]], 1 if l["right"] else -1
+            x_end = cx + sign * (R + 22)
+            out.append(f'<polyline points="{l["ax"]:.1f},{l["ay"]:.1f} {l["ex"]:.1f},{l["y"]:.1f} {x_end:.1f},{l["y"]:.1f}" '
+                       f'fill="none" stroke="#94A3B8" stroke-width="0.6"/>'
+                       f'<text x="{x_end + sign * 3:.1f}" y="{l["y"] + 3:.1f}" text-anchor="{"start" if sign > 0 else "end"}" font-size="{font}">'
+                       # FSI..PDI isolates an Arabic name so the percentage stays beside it, not inside it.
+                       f'<tspan font-weight="600" fill="{INK}">⁨{escape(texts[l["i"]][0])}⁩</tspan>'
+                       f'<tspan font-weight="600" fill="{INK}"> {texts[l["i"]][1]}</tspan></text>')
+    out.append(f'<text x="{cx}" y="{cy + 3}" text-anchor="middle" font-size="{min(19, 100 // len(fmt_num(total)))}" font-weight="700" fill="{INK}">{fmt_num(total)}</text>'
+               f'<text x="{cx}" y="{cy + 14}" text-anchor="middle" font-size="7.5" fill="{MUTED}">{escape(total_label)}</text></svg>')
     return Markup("".join(out))
 
 
@@ -720,10 +756,13 @@ def month_grid(y: int, mo: int, r: dict, m: dict, lang: str, color: str, cell: i
     colx = lambda c: 3 + ((6 - c) if rtl else c) * (cell + gap)
     uid = next(_ids)
     month_name = AR_MONTHS[mo - 1] if rtl else EN_MONTHS[mo - 1]
+    # Month total next to its name; only the report's own days, so a partial month totals that part.
+    in_month = [d["entries"] for iso, d in daily.items() if iso.startswith(f"{y}-{mo:02d}") and d.get("readings")]
+    total = f' · {V[lang]["total_visitors"]}: {fmt_num(sum(in_month))}' if in_month else ""
     out = [f'<svg viewBox="0 0 {W} {H}" width="{W}" height="{H}" direction="ltr" {_SVG_FONT}>',
            f'<defs><pattern id="h{uid}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
            f'<rect width="6" height="6" fill="#F8FAFC"/><line x1="0" y1="0" x2="0" y2="6" stroke="{HATCH}" stroke-width="2"/></pattern></defs>',
-           f'<text x="{W / 2}" y="14" text-anchor="middle" font-size="11" font-weight="600" fill="{INK}">{escape(month_name)} {y}</text>']
+           f'<text x="{W / 2}" y="14" text-anchor="middle" font-size="11" font-weight="600" fill="{INK}" direction="{"rtl" if rtl else "ltr"}">{escape(month_name)} {y}{escape(total)}</text>']
     for c, wd in enumerate(V[lang]["weekdays"]):
         out.append(f'<text x="{colx(c) + cell / 2:.1f}" y="{title + 10}" text-anchor="middle" font-size="7.5" fill="{MUTED}">{escape(wd)}</text>')
     fs = max(8, cell * 0.3)  # date alone (no visitors / outside the period)
@@ -825,7 +864,7 @@ async def render_pdf(report: dict, lang: str) -> bytes:
     from playwright.async_api import async_playwright
 
     v = V[lang]
-    base = ("font-family:Geist,'IBM Plex Sans Arabic',sans-serif;font-size:9px;line-height:1.55;color:#64748B;"
+    base = ("font-family:Geist,'IBM Plex Sans Arabic',sans-serif;font-size:12px;line-height:1.55;color:#64748B;"
             "width:calc(100% - 32mm);margin:0 16mm;padding-top:5px;border-top:.75px solid #E3E8EF;"
             "display:flex;justify-content:space-between;align-items:flex-end;gap:16px;"
             + ("direction:rtl;" if lang == "ar" else ""))

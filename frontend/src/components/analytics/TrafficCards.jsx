@@ -61,7 +61,7 @@ function CardHeader({ label, icon: Icon, live = false, color }) {
 
 const figure = 'mt-4 text-5xl font-medium leading-none tracking-[-1px] text-ink tabular-nums'
 
-export default function TrafficCards({ loading, totals, previousTotals, previousRange, occupancyLoading, occupancyError, occupancy, occupancyUpdatedAt }) {
+export default function TrafficCards({ loading, totals, previousTotals, previousRange, occupancyLoading, occupancyError, occupancy, occupancyUpdatedAt, occupancyDisabled = false }) {
   const { t } = useTranslation()
   const growthIn = previousTotals.totalIn
     ? Math.round(((totals.totalIn - previousTotals.totalIn) / previousTotals.totalIn) * 100)
@@ -125,6 +125,18 @@ export default function TrafficCards({ loading, totals, previousTotals, previous
           </p>
         </article>
 
+        {occupancyDisabled ? (
+          <article className={`${cardClass} !border-gray-200 !bg-gray-100`} aria-disabled="true">
+            <h3 className="flex items-center justify-between gap-3 text-sm font-medium text-gray-400">
+              {t('analytics.cardNow')}
+              <Users size={16} strokeWidth={1.5} aria-hidden="true" />
+            </h3>
+            <p className="mt-4 text-5xl font-medium leading-none text-gray-300" aria-hidden="true">—</p>
+            <p className="mt-auto border-t border-gray-200 pt-4 text-sm leading-relaxed text-gray-500">
+              {t('analytics.occupancyNeedsLine')}
+            </p>
+          </article>
+        ) : (
         <article className={`${cardClass} ${liveCard}`}>
           <CardHeader label={t('analytics.cardNow')} icon={Users} live={isLive} />
           {occupancyError && (
@@ -138,6 +150,7 @@ export default function TrafficCards({ loading, totals, previousTotals, previous
             {t('analytics.sensorReportedOccupancy')}
           </p>
         </article>
+        )}
       </div>
     </section>
   )

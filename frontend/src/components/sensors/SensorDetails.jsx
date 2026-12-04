@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   Camera,
   Clock3,
-  Cpu,
   RefreshCw,
   Users,
 } from 'lucide-react'
@@ -13,12 +12,6 @@ function formatDate(value) {
   if (!value) return null
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? null : date.toLocaleString()
-}
-
-function formatLabel(value) {
-  return value
-    .replaceAll('_', ' ')
-    .replace(/\b\w/g, (character) => character.toUpperCase())
 }
 
 function displayValue(value, notAvailable) {
@@ -143,15 +136,7 @@ export default function SensorDetails({
   const { t } = useTranslation()
   const currentSensor = details || sensor
   const deviceInfo = details?.device_info
-  const configuration = details?.configuration
   const readings = Array.isArray(details?.latest_readings) ? details.latest_readings.slice(0, 5) : []
-  const deviceFields = deviceInfo
-    ? Object.entries(deviceInfo).filter(([key, value]) =>
-      !['device_name', 'device_info_id', 'updated_at'].includes(key) && value != null && value !== '')
-    : []
-
-  const deviceUpdatedAt = deviceInfo?.updated_at ? formatDate(deviceInfo.updated_at) : null
-
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -210,48 +195,12 @@ export default function SensorDetails({
             </div>
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <DataCard label={t('sensorDetails.model')} value={currentSensor.model} />
-              <DataCard label={t('sensorDetails.deviceId')} value={currentSensor.milesight_device_id} mono />
               <DataCard label={t('sensorDetails.serialNumber')} value={currentSensor.serial_number || deviceInfo?.device_sn} mono />
               <DataCard label={t('sensorDetails.firmware')} value={currentSensor.firmware_version || deviceInfo?.firmware_version} />
               <DataCard label={t('sensorDetails.ipAddress')} value={currentSensor.ip_address || deviceInfo?.ip_address} mono />
               <DataCard label={t('sensorDetails.lastSeen')} value={formatDate(currentSensor.last_seen_at)} />
             </div>
           </section>
-
-          <Section
-            icon={Cpu}
-            title={t('sensorDetails.deviceInformation')}
-            subtitle={deviceUpdatedAt ? t('sensorDetails.updatedAt', { date: deviceUpdatedAt }) : t('sensorDetails.deviceInfoSubtitle')}
-          >
-            {!deviceInfo ? (
-              <EmptyState>{t('sensorDetails.noDeviceInfo')}</EmptyState>
-            ) : deviceFields.length === 0 ? (
-              <EmptyState>{t('sensorDetails.noDeviceMetadata')}</EmptyState>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {deviceFields.map(([key, value]) => (
-                  <DataCard key={key} label={formatLabel(key)} value={value} />
-                ))}
-              </div>
-            )}
-          </Section>
-
-          <Section
-            icon={Cpu}
-            title={t('sensorDetails.configuration')}
-            subtitle={configuration?.fetched_at ? `${t('sensorDetails.configSubtitle')} · ${formatDate(configuration.fetched_at) ?? ''}` : t('sensorDetails.configSubtitle')}
-          >
-            {!configuration || configuration.values == null ? (
-              <EmptyState>{t('sensorDetails.noConfiguration')}</EmptyState>
-            ) : Object.keys(configuration.values).length === 0 ? (
-              <EmptyState>{t('sensorDetails.emptyConfiguration')}</EmptyState>
-            ) : (
-              <pre className="max-h-[28rem] overflow-auto rounded-lg bg-slate-950 p-4 text-xs leading-6 text-slate-100">
-                {JSON.stringify(configuration.values, null, 2)}
-              </pre>
-            )}
-            <p className="mt-3 text-xs text-slate-400">{t('sensorDetails.configReadOnly')}</p>
-          </Section>
 
           <Section
             icon={Users}

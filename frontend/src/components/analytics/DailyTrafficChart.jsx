@@ -14,7 +14,7 @@ import {
 } from 'recharts'
 import { useTranslation } from 'react-i18next'
 import { arNum } from '../../utils/arNum'
-import { ENTRY_COLOR, EXIT_COLOR, axisTick, kFormat, tooltipStyle } from './analyticsHelpers'
+import { ENTRY_COLOR, EXIT_COLOR, X_AXIS_H, axisTick, kFormat, tooltipStyle, xAxisLabel, yAxisLabel } from './analyticsHelpers'
 import { ViewToggle } from './DemographicsCharts'
 import SectionHeading from './SectionHeading'
 
@@ -29,8 +29,8 @@ export default function DailyTrafficChart({ data, loading, startDate, endDate })
   }
 
   const seriesName = (name) => name === 'entries' ? t('analytics.entries') : t('analytics.exits')
-  const sharedXAxis = <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} interval="preserveStartEnd" minTickGap={16} />
-  const sharedYAxis = <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} width={44} allowDecimals={false} />
+  const sharedXAxis = <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} interval="preserveStartEnd" minTickGap={16} height={X_AXIS_H} label={xAxisLabel(t('axis.date'))} />
+  const sharedYAxis = <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} width={60} allowDecimals={false} label={yAxisLabel(t('axis.lineCrossings'))} />
   const sharedTooltip = <Tooltip contentStyle={tooltipStyle} cursor={chartType === 'bar' ? { fill: '#FAF8F3' } : { stroke: '#E7E2D8' }} labelStyle={{ color: '#4E5A6B', fontWeight: 500, marginBottom: 4 }} formatter={(value, name) => [arNum(value), seriesName(name)]} />
   const sharedLegend = <Legend align="right" verticalAlign="top" iconType="circle" iconSize={8} height={32} formatter={seriesName} wrapperStyle={{ fontSize: 12, color: '#788394' }} />
   const margin = { top: 0, right: 8, left: 0, bottom: 0 }
@@ -65,8 +65,8 @@ export default function DailyTrafficChart({ data, loading, startDate, endDate })
               <LineChart data={data} margin={margin}>
                 <CartesianGrid stroke="#F1ECE2" vertical={false} />
                 {sharedXAxis}{sharedYAxis}{sharedTooltip}{sharedLegend}
-                <Line type="monotone" dataKey="exits"   name="exits"   stroke={EXIT_COLOR}  strokeWidth={1.5} strokeDasharray="4 4" dot={false} activeDot={{ r: 4, strokeWidth: 0 }} />
-                <Line type="monotone" dataKey="entries" name="entries" stroke={ENTRY_COLOR} strokeWidth={2}   dot={false} activeDot={{ r: 4, strokeWidth: 0 }} />
+                <Line type="monotone" dataKey="exits"   name="exits"   stroke={EXIT_COLOR}  strokeWidth={1.5} strokeDasharray="4 4" dot={{ r: 5, strokeWidth: 0, fill: EXIT_COLOR }} activeDot={{ r: 7, strokeWidth: 0 }} />
+                <Line type="monotone" dataKey="entries" name="entries" stroke={ENTRY_COLOR} strokeWidth={2}   dot={{ r: 5, strokeWidth: 0, fill: ENTRY_COLOR }} activeDot={{ r: 7, strokeWidth: 0 }} />
               </LineChart>
             )}
           </ResponsiveContainer>

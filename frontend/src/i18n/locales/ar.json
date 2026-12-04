@@ -397,7 +397,18 @@
     "monthToDate": "منذ بداية الشهر حتى تاريخه",
     "periodToDate": "حتى تاريخه",
     "dataThrough": "البيانات حتى",
-    "na": "غير متاح"
+    "na": "غير متاح",
+    "detailsTitle": "تفاصيل التقرير",
+    "detailsDesc": "سمِّ التقرير واختر فترته.",
+    "scopeTitle": "الموقع والنطاق",
+    "scopeDesc": "اختر المتاجر والخطوط والمناطق المشمولة.",
+    "metricsTitle": "مقاييس التقرير",
+    "metricsDesc": "اختر ما يعرضه التقرير.",
+    "optional": "اختياري",
+    "none": "لا شيء",
+    "ofTotal": "{{count}} من {{total}}",
+    "ofTotalSelected": "تم اختيار {{count}} من {{total}}",
+    "metricsOfTotal": "تم اختيار {{count}} من {{total}} مقياسًا"
   },
   "comingSoon": {
     "storeVsStore": {

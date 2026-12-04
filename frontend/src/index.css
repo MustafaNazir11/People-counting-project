@@ -86,7 +86,7 @@ body {
 @layer components {
   /* White card, warm hairline, very soft shadow */
   .card {
-    @apply min-w-0 rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(23,38,60,0.04),0_4px_16px_-8px_rgba(23,38,60,0.08)] sm:p-6;
+    @apply min-w-0 rounded-2xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(23,38,60,0.04),0_4px_16px_-8px_rgba(23,38,60,0.08)] sm:p-6;
   }
   /* section group label */
   .eyebrow {

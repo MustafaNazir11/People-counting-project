@@ -397,7 +397,18 @@
     "monthToDate": "Month-to-Date",
     "periodToDate": "Period-to-Date",
     "dataThrough": "Data through",
-    "na": "N/A"
+    "na": "N/A",
+    "detailsTitle": "Report details",
+    "detailsDesc": "Name the report and choose its period.",
+    "scopeTitle": "Location & scope",
+    "scopeDesc": "Choose which stores, lines and zones to include.",
+    "metricsTitle": "Report metrics",
+    "metricsDesc": "Choose what the report shows.",
+    "optional": "Optional",
+    "none": "None",
+    "ofTotal": "{{count}} of {{total}}",
+    "ofTotalSelected": "{{count}} of {{total}} selected",
+    "metricsOfTotal": "{{count}} of {{total}} metrics selected"
   },
   "comingSoon": {
     "storeVsStore": {

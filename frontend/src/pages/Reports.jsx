@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowDownToLine,
-  BarChart2,
   CalendarDays,
   ChevronDown,
   FileText,
@@ -109,14 +108,15 @@ const tooltipStyle = {
 
 export function SegmentedControl({ options, value, onChange }) {
   return (
-    <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-subtle p-0.5">
+    // Phones: an even grid (every option visible, no hidden sideways scroll); sm+: one inline row.
+    <div className={`grid ${options.length === 2 ? 'grid-cols-2' : 'grid-cols-3'} rounded-lg border border-line bg-subtle p-0.5 sm:inline-flex sm:max-w-full sm:overflow-x-auto`}>
       {options.map((opt) => (
         <button
           key={opt.value}
           type="button"
           onClick={() => onChange(opt.value)}
           aria-pressed={value === opt.value}
-          className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+          className={`shrink-0 whitespace-nowrap rounded-md px-3 py-2 text-xs font-medium transition-colors sm:py-1.5 ${
             value === opt.value
               ? 'bg-white text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
               : 'text-muted hover:text-body'
@@ -177,7 +177,7 @@ export function PeriodInputs({ periodType, periodState, onChange }) {
   )
 
   if (periodType === 'month') return (
-    <div className="flex flex-wrap gap-3">
+    <div className="grid grid-cols-2 gap-3">
       <FieldRow label={t('reports.month')}>
         <SelectWrapper value={month} onChange={(v) => onChange({ month: Number(v) })}>
           {['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].map((m, i) => (
@@ -194,7 +194,7 @@ export function PeriodInputs({ periodType, periodState, onChange }) {
   )
 
   if (periodType === 'quarter') return (
-    <div className="flex flex-wrap gap-3">
+    <div className="grid grid-cols-2 gap-3">
       <FieldRow label={t('reports.quarter')}>
         <SelectWrapper value={quarter} onChange={(v) => onChange({ quarter: Number(v) })}>
           {[1, 2, 3, 4].map((q) => <option key={q} value={q}>Q{q}</option>)}
@@ -217,7 +217,7 @@ export function PeriodInputs({ periodType, periodState, onChange }) {
   )
 
   if (periodType === 'custom') return (
-    <div className="flex flex-wrap gap-3">
+    <div className="grid grid-cols-2 gap-3">
       <FieldRow label={t('common.from')}>
         <input type="date" value={customStart} max={customEnd || today()} onChange={(e) => onChange({ customStart: e.target.value })} className={inputCls} />
       </FieldRow>
@@ -232,36 +232,83 @@ export function PeriodInputs({ periodType, periodState, onChange }) {
 
 // Metric selector ─────────────────────────────────────────────────────────────
 
-export function MetricSelector({ selected, onToggle }) {
+// onGroup(ids, on) is optional: when given, each group gets its own select/clear toggle.
+export function MetricSelector({ selected, onToggle, onGroup }) {
   const { t } = useTranslation()
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-      {METRIC_GROUPS.map((group) => (
-        <div key={group.groupKey} className="rounded-xl border border-subtle bg-subtle p-4">
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">{t(`reports.${group.groupKey}`)}</p>
-          <div className="flex flex-wrap gap-2">
-            {group.metrics.map((id) => {
-              const active = selected.has(id)
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => onToggle(id)}
-                  aria-pressed={active}
-                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
-                    active
-                      ? 'border-ink bg-ink text-white'
-                      : 'border-line bg-white text-body hover:border-line'
-                  }`}
-                >
-                  {t(`reports.metrics.${id}`)}
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      {METRIC_GROUPS.map((group) => {
+        const title = t(`reports.${group.groupKey}`)
+        const count = group.metrics.filter((id) => selected.has(id)).length
+        const all = count === group.metrics.length
+        return (
+          <div key={group.groupKey} role="group" aria-label={title} className="rounded-xl bg-subtle p-1.5">
+            <div className="flex items-center gap-2 px-2 pb-1 pt-1.5">
+              <span className="text-sm font-semibold text-ink">{title}</span>
+              <span className="text-xs tabular-nums text-muted">{arNum(count)}/{arNum(group.metrics.length)}</span>
+              {onGroup && (
+                <button type="button" onClick={() => onGroup(group.metrics, !all)}
+                  className="ms-auto text-xs font-medium text-blue hover:underline">
+                  {t(all ? 'reports.clearAll' : 'reports.selectAll')}
                 </button>
-              )
-            })}
+              )}
+            </div>
+            <div className="space-y-px">
+              {group.metrics.map((id) => (
+                <CheckRow key={id} checked={selected.has(id)} onChange={() => onToggle(id)}>{t(`reports.metrics.${id}`)}</CheckRow>
+              ))}
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
     </div>
+  )
+}
+
+// Report builder layout ───────────────────────────────────────────────────────
+
+// One step of the report builder: numbered circle + connector rail on the start side, content on the other.
+// The rail column stretches over the content's bottom margin, so the connector reaches the next circle.
+function Step({ n, title, desc, actions, last, children }) {
+  return (
+    <section aria-labelledby={`step-${n}`} className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 sm:gap-x-6">
+      <div className="flex flex-col items-center">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-navy text-xs font-semibold tabular-nums text-white ring-4 ring-gold-soft">{arNum(n)}</span>
+        {!last && <span aria-hidden="true" className="mt-2 w-px flex-1 bg-gold-line" />}
+      </div>
+      <div className={last ? '' : 'mb-7 border-b border-line/70 pb-8'}>
+        <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="min-w-0 flex-1">
+            <h2 id={`step-${n}`} className="text-[15px] font-semibold text-ink">{title}</h2>
+            <p className="text-xs text-muted">{desc}</p>
+          </div>
+          {actions}
+        </div>
+        <div className="mt-5">{children}</div>
+      </div>
+    </section>
+  )
+}
+
+function AllNone({ onAll, onClear, allDisabled, clearDisabled }) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex gap-3 text-xs">
+      <button type="button" onClick={onAll} disabled={allDisabled} className="py-1 font-medium text-blue hover:underline disabled:opacity-40">{t('reports.selectAll')}</button>
+      <button type="button" onClick={onClear} disabled={clearDisabled} className="py-1 font-medium text-muted hover:underline disabled:opacity-40">{t('reports.clearAll')}</button>
+    </div>
+  )
+}
+
+// Selectable row for lines, zones and metrics; sits on a bg-subtle well, selected rows lift to white.
+function CheckRow({ checked, onChange, meta, children }) {
+  return (
+    <label className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition-colors ${
+      checked ? 'bg-white font-medium text-ink shadow-[0_1px_2px_rgba(23,38,60,0.08)]' : 'text-body hover:bg-white/60'}`}>
+      <input type="checkbox" checked={checked} onChange={onChange} className="h-4 w-4 shrink-0 accent-navy" />
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {meta && <span className="max-w-[45%] shrink-0 truncate text-xs font-normal text-faint">{meta}</span>}
+    </label>
   )
 }
 
@@ -380,7 +427,7 @@ export function EventEditor({ mode, initial, onSave, onCancel, busy }) {
         <input type="text" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })}
           placeholder={t('reports.eventNamePlaceholder')} maxLength={120} className={inputCls} autoFocus />
       </FieldRow>
-      <div className="flex flex-wrap gap-3">
+      <div className="grid grid-cols-2 gap-3">
         <FieldRow label={t('reports.startDate')}>
           <input type="date" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} className={inputCls} />
         </FieldRow>
@@ -450,7 +497,7 @@ export function EventSelector({
             </FieldRow>
           )}
 
-          <div className="flex flex-wrap gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <FieldRow label={t('reports.startDate')}>
               <input
                 type="date"
@@ -988,6 +1035,10 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
     return resolvePeriod(periodType, periodState)
   }
 
+  const eventName = eventId === 'custom' || eventId.startsWith('saved:')
+    ? (customEventName.trim() || 'Custom Event')
+    : FESTIVAL_EVENTS.find((e) => e.id === eventId)?.name ?? ''
+
   // Request body shared by preview and exports (validated again on the server)
   function buildRequest() {
     const [startDate, endDate] = resolveDateRange()
@@ -1004,11 +1055,7 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
       return null
     }
     let name = reportName.trim()
-    if (!name && reportMode === 'event') {
-      name = eventId === 'custom' || eventId.startsWith('saved:')
-        ? (customEventName.trim() || 'Custom Event')
-        : FESTIVAL_EVENTS.find((e) => e.id === eventId)?.name ?? ''
-    }
+    if (!name && reportMode === 'event') name = eventName
     return {
       report_name: name || null,
       start_date: startDate,
@@ -1095,6 +1142,18 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
     }
   }, [reportResult, liveTotals])
 
+  // ── Report summary (period and metric count live in the sticky bar) ─────────
+  const storeLabel = selectedStoreId === 'all'
+    ? t('common.allStores')
+    : stores.find((s) => String(s.id) === selectedStoreId)?.name ?? '–'
+  const sensorLabel = selectedSensorId === 'all' ? null : filteredSensors.find((s) => String(s.id) === selectedSensorId)?.name
+  const reportSummary = [
+    [t('reports.reportName'), reportName.trim() || (reportMode === 'event' && eventName) || t('reports.reportNamePlaceholder')],
+    [t('common.store'), sensorLabel ? `${storeLabel} · ${sensorLabel}` : storeLabel],
+    [t('reports.countingLines'), selectedLines.size ? t('reports.ofTotal', { count: arNum(selectedLines.size), total: arNum(lines.length) }) : t('reports.allLines')],
+    [t('reports.zoneAnalysis'), selectedZones.size ? arNum(selectedZones.size) : t('reports.none')],
+  ]
+
   // ─── Render ─────────────────────────────────────────────────────────────────
   return (
     <section className="space-y-6" style={{ fontFamily: 'Geist, Inter, Arial, sans-serif' }}>
@@ -1120,136 +1179,35 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
       </header>
 
       {/* ── Existing summary cards (unchanged) ── */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
         {[
           { label: t('reports.totalEntries'), value: num(summary.totalEntries) },
           { label: t('reports.totalExits'),   value: num(summary.totalExits) },
           { label: t('reports.activeSensors'), value: arNum(summary.activeSensors) },
         ].map((item) => (
-          <div key={item.label} className="rounded-2xl border border-line bg-subtle p-5">
-            <p className="text-sm text-muted">{item.label}</p>
-            <p className="mt-3 text-3xl font-semibold tracking-[-0.06em] text-ink tabular-nums">{item.value}</p>
+          <div key={item.label} className="min-w-0 rounded-2xl border border-line bg-subtle p-3 sm:p-5">
+            <p className="text-xs text-muted sm:text-sm">{item.label}</p>
+            <p className="mt-1.5 truncate text-xl font-semibold tracking-[-0.04em] text-ink tabular-nums sm:mt-3 sm:text-3xl sm:tracking-[-0.06em]">{item.value}</p>
           </div>
         ))}
       </div>
 
-      {/* ── NEW: Report Filters ── */}
-      <div className="rounded-[20px] border border-line bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
-        {/* Card header */}
-        <div className="mb-5 flex items-center gap-2">
-          <BarChart2 size={18} className="text-muted" />
-          <div>
-            <p className="text-sm font-semibold text-ink">{t('reports.reportFilters')}</p>
-            <p className="text-xs text-muted">{t('reports.reportFiltersDesc')}</p>
-          </div>
-        </div>
+      {/* ── Report builder: three stacked steps, then summary + sticky actions ── */}
+      <div className="rounded-[14px] border border-line bg-white shadow-[0_1px_2px_rgba(23,38,60,0.05)]">
+        <div className="p-4 sm:p-7">
 
-        <div className="space-y-6">
-          {/* ── Top row: Scope left | Period right ── */}
-          <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
-
-            {/* Left — Store / Sensor / Line */}
-            <div className="flex flex-col gap-4 lg:border-r lg:border-subtle lg:pr-8">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-faint">{t('reports.scope')}</p>
-              <FieldRow label={t('common.store')}>
-                <SelectWrapper
-                  value={selectedStoreId}
-                  onChange={setSelectedStoreId}
-                  disabled={storesLoading}
-                >
-                  <option value="all">{t('common.allStores')}</option>
-                  {stores.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
-                </SelectWrapper>
-              </FieldRow>
-
-              <FieldRow label={t('common.sensor')}>
-                <SelectWrapper
-                  value={selectedSensorId}
-                  onChange={setSelectedSensorId}
-                  disabled={sensorsLoading || filteredSensors.length === 0}
-                >
-                  <option value="all">{t('common.allSensors')}</option>
-                  {filteredSensors.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
-                </SelectWrapper>
-              </FieldRow>
-
-              <div>
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-muted">{t('reports.countingLines')}</span>
-                  <div className="flex gap-3 text-xs">
-                    <button type="button" onClick={() => setSelectedLines(new Set(lines.map(lineKeyOf)))}
-                      disabled={!lines.length} className="font-medium text-blue hover:underline disabled:opacity-40">{t('reports.selectAll')}</button>
-                    <button type="button" onClick={() => setSelectedLines(new Set())}
-                      disabled={!selectedLines.size} className="font-medium text-muted hover:underline disabled:opacity-40">{t('reports.clearAll')}</button>
-                  </div>
-                </div>
-                <div className="max-h-44 space-y-0.5 overflow-y-auto rounded-lg border border-line p-1.5">
-                  {linesLoading ? (
-                    <div className="flex justify-center py-3"><Loader2 size={16} className="animate-spin text-muted" /></div>
-                  ) : linesState.error ? (
-                    <p role="alert" className="px-2 py-2 text-xs text-red-700">{linesState.error}</p>
-                  ) : lines.length === 0 ? (
-                    <p className="px-2 py-2 text-xs text-faint">{t('reports.noLinesFound')}</p>
-                  ) : lines.map((l) => (
-                    <label key={lineKeyOf(l)} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-subtle">
-                      <input type="checkbox" checked={selectedLines.has(lineKeyOf(l))} onChange={() => toggleLine(lineKeyOf(l))}
-                        className="h-4 w-4 accent-ink" />
-                      <span className="min-w-0 truncate text-ink">{l.line_name}</span>
-                      <span className="ms-auto truncate text-xs text-faint">{l.sensor_name}</span>
-                    </label>
-                  ))}
-                </div>
-                <p className="mt-1 text-[11px] text-faint">{t('reports.linesHint')}</p>
-              </div>
-
-              <div>
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-muted">
-                    {t('reports.zones')}
-                    {selectedZones.size > 0 && (
-                      <span className="ms-2 rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold text-white">{t('reports.zonesSelected', { count: arNum(selectedZones.size) })}</span>
-                    )}
-                  </span>
-                  <div className="flex gap-3 text-xs">
-                    <button type="button" onClick={() => setSelectedZones(new Set(zones.map(zoneKeyOf)))}
-                      disabled={!zones.length} className="font-medium text-blue hover:underline disabled:opacity-40">{t('reports.selectAll')}</button>
-                    <button type="button" onClick={() => setSelectedZones(new Set())}
-                      disabled={!selectedZones.size} className="font-medium text-muted hover:underline disabled:opacity-40">{t('reports.clearAll')}</button>
-                  </div>
-                </div>
-                <div className="max-h-44 space-y-0.5 overflow-y-auto rounded-lg border border-line p-1.5">
-                  {zonesLoading ? (
-                    <div className="flex justify-center py-3"><Loader2 size={16} className="animate-spin text-muted" /></div>
-                  ) : zonesState.error ? (
-                    <p role="alert" className="px-2 py-2 text-xs text-red-700">{zonesState.error}</p>
-                  ) : zones.length === 0 ? (
-                    <p className="px-2 py-2 text-xs text-faint">{t('reports.noZonesFound')}</p>
-                  ) : zones.map((z) => (
-                    <label key={zoneKeyOf(z)} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-subtle">
-                      <input type="checkbox" checked={selectedZones.has(zoneKeyOf(z))} onChange={() => toggleZone(zoneKeyOf(z))}
-                        className="h-4 w-4 accent-ink" />
-                      <span className="min-w-0 truncate text-ink">{z.region_name}</span>
-                      <span className="ms-auto truncate text-xs text-faint">{z.sensor_name}</span>
-                    </label>
-                  ))}
-                </div>
-                <p className="mt-1 text-[11px] text-faint">{t('reports.zonesHint')}</p>
-              </div>
-            </div>
-
-            {/* Right — Report type + period / event inputs */}
-            <div className="flex flex-col gap-4">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-faint">{t('reports.period')}</p>
-
+          {/* 1 — Report details */}
+          <Step n={1} title={t('reports.detailsTitle')} desc={t('reports.detailsDesc')}>
+            <div className="grid grid-cols-1 gap-x-8 gap-y-4 lg:grid-cols-2">
               <FieldRow label={t('reports.reportName')}>
                 <input type="text" value={reportName} onChange={(e) => setReportName(e.target.value)}
-                  placeholder={t('reports.reportNamePlaceholder')} maxLength={120} className={inputCls} />
+                  placeholder={reportMode === 'event' && eventName ? eventName : t('reports.reportNamePlaceholder')} maxLength={120}
+                  className={`${inputCls} h-11 font-medium sm:h-11 sm:text-base`} />
               </FieldRow>
 
-              {/* Report mode toggle */}
-              <div>
-                <p className="mb-2 text-xs font-medium text-muted">{t('reports.reportType')}</p>
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted">{t('reports.reportType')}</span>
+                <div className="flex min-h-11 flex-wrap items-center gap-2">
                   <SegmentedControl
                     options={[
                       { value: 'standard', label: t('reports.standardPeriod') },
@@ -1261,7 +1219,7 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
                   {reportMode === 'event' && (
                     <button type="button" onClick={openEditEvent} disabled={!selectedSaved || eventBusy}
                       title={selectedSaved ? undefined : t('reports.editEventHint')}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40">
+                      className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-blue hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40">
                       <Pencil size={13} />
                       {t('reports.editEventDetails')}
                     </button>
@@ -1269,11 +1227,12 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
                 </div>
               </div>
 
-              {/* Standard period inputs */}
-              {reportMode === 'standard' && (
-                <div className="flex flex-col gap-4">
-                  <div>
-                    <p className="mb-2 text-xs font-medium text-muted">{t('reports.timePeriod')}</p>
+              {reportMode === 'standard' ? (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-muted">
+                      {t('reports.timePeriod')} <span className="font-normal text-faint">· {t('reports.timezone')}</span>
+                    </span>
                     <SegmentedControl
                       options={[
                         { value: 'day',    label: t('reports.day') },
@@ -1287,106 +1246,203 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
                       onChange={setPeriodType}
                     />
                   </div>
-                  <PeriodInputs
-                    periodType={periodType}
-                    periodState={periodState}
-                    onChange={mergePeriod}
+                  <PeriodInputs periodType={periodType} periodState={periodState} onChange={mergePeriod} />
+                </>
+              ) : (
+                <div className="lg:col-span-2 lg:max-w-[calc(50%-1rem)]">
+                  <EventSelector
+                    eventId={eventId}
+                    eventDates={eventDates}
+                    customName={customEventName}
+                    onEventChange={handleEventIdChange}
+                    onDatesChange={mergeEventDates}
+                    onCustomNameChange={setCustomEventName}
+                    savedEvents={savedEvents}
+                    onDeleteEvent={setPendingDelete}
+                    onCreateClick={openCreateEvent}
+                    editor={eventEditor}
+                    onEditorSave={handleEditorSave}
+                    onEditorCancel={() => setEventEditor(null)}
+                    eventBusy={eventBusy}
+                    eventMessage={eventMessage || savedEventsApi.error}
                   />
                 </div>
               )}
-
-              {/* Event inputs */}
-              {reportMode === 'event' && (
-                <EventSelector
-                  eventId={eventId}
-                  eventDates={eventDates}
-                  customName={customEventName}
-                  onEventChange={handleEventIdChange}
-                  onDatesChange={mergeEventDates}
-                  onCustomNameChange={setCustomEventName}
-                  savedEvents={savedEvents}
-                  onDeleteEvent={setPendingDelete}
-                  onCreateClick={openCreateEvent}
-                  editor={eventEditor}
-                  onEditorSave={handleEditorSave}
-                  onEditorCancel={() => setEventEditor(null)}
-                  eventBusy={eventBusy}
-                  eventMessage={eventMessage || savedEventsApi.error}
-                />
-              )}
             </div>
-          </div>
+          </Step>
 
-          {/* Divider */}
-          <div className="border-t border-subtle" />
-
-          {/* ── Metric selector ── */}
-          <div>
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <p className="text-xs font-medium text-muted">{t('reports.reportMetric')}</p>
-              {selectedMetrics.size > 0 && (
-                <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold text-white">
-                  {selectedMetrics.size} {t('reports.selected')}
-                </span>
-              )}
-              <div className="ms-auto flex gap-3 text-xs">
-                <button type="button" onClick={() => setSelectedMetrics(new Set(ALL_METRIC_IDS))}
-                  className="font-medium text-blue hover:underline">{t('reports.selectAll')}</button>
-                <button type="button" onClick={() => setSelectedMetrics(new Set())}
-                  className="font-medium text-muted hover:underline">{t('reports.clearAll')}</button>
+          {/* 2 — Location & scope */}
+          <Step n={2} title={t('reports.scopeTitle')} desc={t('reports.scopeDesc')}>
+            <div className="flex flex-col gap-5">
+              <div className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
+                <FieldRow label={t('common.store')}>
+                  <SelectWrapper value={selectedStoreId} onChange={setSelectedStoreId} disabled={storesLoading}>
+                    <option value="all">{t('common.allStores')}</option>
+                    {stores.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+                  </SelectWrapper>
+                </FieldRow>
+                <FieldRow label={t('common.sensor')}>
+                  <SelectWrapper value={selectedSensorId} onChange={setSelectedSensorId}
+                    disabled={sensorsLoading || filteredSensors.length === 0}>
+                    <option value="all">{t('common.allSensors')}</option>
+                    {filteredSensors.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+                  </SelectWrapper>
+                </FieldRow>
               </div>
+
+              {/* Counting lines */}
+              <div>
+                <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-xs font-medium text-muted">{t('reports.countingLines')}</span>
+                  {!linesLoading && lines.length > 0 && (
+                    <span className="text-xs font-medium text-warning-dark">
+                      {selectedLines.size
+                        ? t('reports.ofTotalSelected', { count: arNum(selectedLines.size), total: arNum(lines.length) })
+                        : t('reports.allLines')}
+                    </span>
+                  )}
+                  <div className="ms-auto">
+                    <AllNone onAll={() => setSelectedLines(new Set(lines.map(lineKeyOf)))} onClear={() => setSelectedLines(new Set())}
+                      allDisabled={!lines.length} clearDisabled={!selectedLines.size} />
+                  </div>
+                </div>
+                <div className="grid max-h-56 grid-cols-1 gap-px overflow-y-auto rounded-xl bg-subtle p-1.5 sm:grid-cols-2 xl:grid-cols-3">
+                  {linesLoading ? (
+                    <div className="col-span-full flex justify-center py-2"><Loader2 size={16} className="animate-spin text-muted" /></div>
+                  ) : linesState.error ? (
+                    <p role="alert" className="col-span-full px-2 py-1.5 text-xs text-red-700">{linesState.error}</p>
+                  ) : lines.length === 0 ? (
+                    <p className="col-span-full px-2 py-1.5 text-xs text-faint">{t('reports.noLinesFound')}</p>
+                  ) : lines.map((l) => (
+                    <CheckRow key={lineKeyOf(l)} checked={selectedLines.has(lineKeyOf(l))} onChange={() => toggleLine(lineKeyOf(l))} meta={l.sensor_name}>
+                      {l.line_name}
+                    </CheckRow>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[11px] text-faint">{t('reports.linesHint')}</p>
+              </div>
+
+              {/* Zones — optional, collapsed by default */}
+              <details className="group">
+                <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-lg py-1 text-sm text-muted hover:text-body [&::-webkit-details-marker]:hidden">
+                  <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
+                  <span className="font-medium">{t('reports.zoneAnalysis')}</span>
+                  {selectedZones.size > 0
+                    ? <span className="text-xs font-medium text-warning-dark">· {t('reports.zonesSelected', { count: arNum(selectedZones.size) })}</span>
+                    : <span className="text-xs text-faint">· {t('reports.optional')}</span>}
+                </summary>
+                <div className="mt-2">
+                  <div className="mb-1.5 flex items-start gap-3">
+                    <p className="min-w-0 flex-1 text-[11px] text-faint">{t('reports.zonesHint')}</p>
+                    <AllNone onAll={() => setSelectedZones(new Set(zones.map(zoneKeyOf)))} onClear={() => setSelectedZones(new Set())}
+                      allDisabled={!zones.length} clearDisabled={!selectedZones.size} />
+                  </div>
+                  <div className="grid max-h-48 grid-cols-1 gap-px overflow-y-auto rounded-xl bg-subtle p-1.5 sm:grid-cols-2 xl:grid-cols-3">
+                    {zonesLoading ? (
+                      <div className="col-span-full flex justify-center py-2"><Loader2 size={16} className="animate-spin text-muted" /></div>
+                    ) : zonesState.error ? (
+                      <p role="alert" className="col-span-full px-2 py-1.5 text-xs text-red-700">{zonesState.error}</p>
+                    ) : zones.length === 0 ? (
+                      <p className="col-span-full px-2 py-1.5 text-xs text-faint">{t('reports.noZonesFound')}</p>
+                    ) : zones.map((z) => (
+                      <CheckRow key={zoneKeyOf(z)} checked={selectedZones.has(zoneKeyOf(z))} onChange={() => toggleZone(zoneKeyOf(z))} meta={z.sensor_name}>
+                        {z.region_name}
+                      </CheckRow>
+                    ))}
+                  </div>
+                </div>
+              </details>
             </div>
-            <MetricSelector selected={selectedMetrics} onToggle={toggleMetric} />
+          </Step>
+
+          {/* 3 — Report metrics */}
+          <Step n={3} last title={t('reports.metricsTitle')} desc={t('reports.metricsDesc')}
+            actions={(
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="text-xs font-medium text-warning-dark">
+                  {t('reports.metricsOfTotal', { count: arNum(selectedMetrics.size), total: arNum(ALL_METRIC_IDS.length) })}
+                </span>
+                <AllNone onAll={() => setSelectedMetrics(new Set(ALL_METRIC_IDS))} onClear={() => setSelectedMetrics(new Set())}
+                  allDisabled={selectedMetrics.size === ALL_METRIC_IDS.length} clearDisabled={!selectedMetrics.size} />
+              </div>
+            )}>
+            <MetricSelector
+              selected={selectedMetrics}
+              onToggle={toggleMetric}
+              onGroup={(ids, on) => setSelectedMetrics((prev) => {
+                const next = new Set(prev)
+                ids.forEach((id) => (on ? next.add(id) : next.delete(id)))
+                return next
+              })}
+            />
+          </Step>
+        </div>
+
+        {/* Summary + exports */}
+        <div className="flex flex-col gap-4 bg-ivory px-5 py-4 sm:px-7 lg:flex-row lg:items-center">
+          <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+            {reportSummary.map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-xs text-muted">{label}</dt>
+                <dd className="mt-0.5 truncate text-sm font-medium text-ink" title={String(value)}><bdi>{value}</bdi></dd>
+              </div>
+            ))}
+          </dl>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={!reportResult || reportLoading}
+              onClick={() => window.alert('Email delivery will be available soon.')}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-line bg-white px-3.5 py-2 text-sm font-medium text-body transition hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
+            >
+              <Mail size={15} />
+              {t('reports.mailReport')}
+            </button>
           </div>
+        </div>
 
-          {/* Divider */}
-          <div className="border-t border-subtle" />
-
-          {/* ── Generate button ── */}
+        {/* Sticky action bar: pinned to the viewport bottom while the builder is on screen, then rests in place */}
+        <div className="sticky bottom-0 z-10 rounded-b-[14px] border-t border-line bg-white/95 px-5 py-3 shadow-[0_-6px_16px_rgba(23,38,60,0.06)] backdrop-blur sm:px-7">
           {reportError && (
-            <div role="alert" className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-              <AlertCircle size={15} />
+            <div role="alert" className="mb-3 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+              <AlertCircle size={15} className="shrink-0" />
               {reportError}
             </div>
           )}
-
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={handleGenerateReport}
-              disabled={reportLoading || !token}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-ink px-5 py-2.5 sm:w-auto text-sm font-medium text-white transition hover:bg-navy-hover disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {reportLoading ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-              {reportLoading ? t('reports.generating') : t('reports.generatePreview')}
-            </button>
-
+          {/* Phones: the info takes its own line above the buttons; sm+: one row */}
+          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
+            <div className="min-w-0 basis-full text-sm sm:me-2 sm:basis-auto sm:flex-1">
+              <p className="truncate font-medium text-ink">
+                {t('reports.metricsOfTotal', { count: arNum(selectedMetrics.size), total: arNum(ALL_METRIC_IDS.length) })}
+              </p>
+              <p className="truncate text-xs text-muted">
+                {!token ? t('reports.signInPrompt') : <bdi>{eventRange(startDate, endDate) || '–'}</bdi>}
+              </p>
+            </div>
+            {/* Labels hide on phones so the bar stays one row; aria-label keeps the name */}
             {[['pdf', FileText, t('reports.downloadPdf')], ['csv', TableProperties, t('reports.exportCsv')]].map(([kind, Icon, text]) => (
               <button
                 key={kind}
                 type="button"
                 onClick={() => handleExport(kind)}
                 disabled={!token || exporting !== null}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-full border border-ink bg-white px-5 py-2.5 sm:flex-none text-sm font-medium text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                aria-label={text}
+                title={text}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-line bg-white px-3 py-2.5 text-sm font-medium text-ink transition hover:border-line-strong hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50 sm:px-4"
               >
-                {exporting === kind ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />}
-                {exporting === kind ? t('reports.downloading') : text}
+                {exporting === kind ? <Loader2 size={16} className="animate-spin" /> : <Icon size={16} />}
+                <span className="hidden sm:inline">{exporting === kind ? t('reports.downloading') : text}</span>
               </button>
             ))}
-
             <button
               type="button"
-              disabled={!reportResult || reportLoading}
-              onClick={() => window.alert('Email delivery will be available soon.')}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-line bg-white px-5 py-2.5 sm:w-auto text-sm font-medium text-body transition hover:border-line hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
+              onClick={handleGenerateReport}
+              disabled={reportLoading || !token}
+              className="inline-flex flex-1 shrink-0 items-center justify-center gap-2 rounded-xl bg-navy px-5 py-2.5 text-sm font-semibold text-white shadow-[0_2px_8px_rgba(23,38,60,0.18)] transition hover:bg-navy-hover disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none sm:px-6"
             >
-              <Mail size={15} />
-              {t('reports.mailReport')}
+              {reportLoading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} className="text-gold" />}
+              {reportLoading ? t('reports.generating') : t('reports.generate')}
             </button>
-
-            {!token && (
-              <p className="text-xs text-faint">{t('reports.signInPrompt')}</p>
-            )}
           </div>
         </div>
       </div>

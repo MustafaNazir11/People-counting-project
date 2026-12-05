@@ -14,6 +14,7 @@ from app.database import Base, engine
 from app.routers import auth, sensors, stores, platform_admin
 from app.routers import vs125_router, reports
 from app.routers.sensors import mark_stale_sensors_offline
+from app.services import daily_aggregation_service as daily_aggregation
 
 logger = logging.getLogger(__name__)
 
@@ -53,8 +54,13 @@ async def lifespan(app: FastAPI):
         )
     # The midnight reset is no longer scheduled: occupancy must carry across days.
     status_task = asyncio.create_task(_schedule_sensor_status_check())
+    # Off unless DAILY_AGGREGATION_SCHEDULER_ENABLED=true; runs in the background, and an
+    # advisory lock lets only one worker execute each tick.
+    if daily_aggregation.scheduler_enabled():
+        daily_aggregation.start_scheduler()
     yield
     status_task.cancel()
+    await daily_aggregation.stop_scheduler()
 
 
 def configured_cors_origins() -> list[str]:

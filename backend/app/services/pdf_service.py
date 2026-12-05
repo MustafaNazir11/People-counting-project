@@ -16,66 +16,15 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup, escape
 
+from app.services.locales import ar, en
 from app.services.report_analytics import METRICS
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
 
-TEXT = {
-    "en": {
-        "brand": "People Counting", "kicker": "People Counting & Traffic Analytics Report",
-        "store": "Store", "sensor": "Sensor", "lines_label": "Counting lines", "timezone_label": "Timezone",
-        "timezone": "Kuwait time", "tz_value": "Kuwait time (Asia/Kuwait)", "period": "Reporting period",
-        "data_through": "Data through", "readings": "Sensor readings", "generated": "Generated",
-        "page": "Page", "of": "of", "month_to_date": "Month-to-Date", "period_to_date": "Period-to-Date",
-        "sec_overview": "Executive Overview", "sec_performance": "Store Performance",
-        "sec_lines": "Counting Line Analysis", "sec_notes": "Data Notes",
-        "desc_overview": "Headline footfall for the selected scope and period.",
-        "desc_single": "Visitor traffic recorded by counting line {name}.",
-        "desc_multi": "Combined line crossings across {n} counting lines. A visitor may cross more than one line, so these are not unique visitors.",
-        "desc_lines": "Each counting line is analysed independently; line figures are never merged into unique visitors.",
-        "insights": "Key insights", "lines_overview": "Counting lines overview",
-        "fig_hourly": "Hourly footfall", "fig_hourly_sub": "People In by hour of day, Kuwait time",
-        "fig_daily": "Daily footfall", "fig_daily_sub": "People In per day",
-        "fig_gender": "Visitor composition", "fig_gender_sub": "Share of People In",
-        "fig_inout": "People In vs People Out", "fig_weekly": "Weekly performance",
-        "fig_measures": "Additional measures", "measure": "Measure", "this_period": "This period",
-        "previous_period": "Previous period", "change": "Change", "key_figures": "Key figures",
-        "metric": "Metric", "value": "Value", "context": "Context", "line_of": "Line {i} of {n}",
-        "line_id": "Line ID", "no_data": "No readings were recorded for this scope in the selected period.",
-        "peak": "Peak", "na": "N/A", "of_in": "of People In", "active_hours": "active hours",
-        "week_starting": "Week starting", "days": "Days", "combined_tag": "Combined line crossings",
-        "people_in": "People In", "no_lines": "No counting lines match the selected filters.",
-        "all_lines": "All selected lines", "line": "Counting line",
-    },
-    "ar": {
-        "brand": "People Counting", "kicker": "تقرير عدّ الزوار وتحليل الحركة",
-        "store": "المتجر", "sensor": "المستشعر", "lines_label": "خطوط العدّ", "timezone_label": "المنطقة الزمنية",
-        "timezone": "توقيت الكويت", "tz_value": "توقيت الكويت (⁦Asia/Kuwait⁩)", "period": "فترة التقرير",
-        "data_through": "البيانات حتى", "readings": "قراءات المستشعر", "generated": "تاريخ الإنشاء",
-        "page": "صفحة", "of": "من", "month_to_date": "منذ بداية الشهر حتى تاريخه", "period_to_date": "حتى تاريخه",
-        "sec_overview": "الملخص التنفيذي", "sec_performance": "أداء المتجر",
-        "sec_lines": "تحليل خطوط العدّ", "sec_notes": "ملاحظات البيانات",
-        "desc_overview": "أبرز مؤشرات حركة الزوار للنطاق والفترة المحددين.",
-        "desc_single": "حركة الزوار المسجلة عبر خط العدّ {name}.",
-        "desc_multi": "إجمالي عبور {n} خطوط عدّ. قد يعبر الزائر أكثر من خط، لذلك لا تمثل هذه الأرقام زواراً فريدين.",
-        "desc_lines": "يُحلَّل كل خط عدّ بشكل مستقل، ولا تُدمج أرقام الخطوط في عدد زوار فريدين.",
-        "insights": "أبرز النتائج", "lines_overview": "نظرة عامة على خطوط العدّ",
-        "fig_hourly": "الحركة بالساعة", "fig_hourly_sub": "الداخلون حسب ساعة اليوم، بتوقيت الكويت",
-        "fig_daily": "الحركة اليومية", "fig_daily_sub": "الداخلون في كل يوم",
-        "fig_gender": "تركيبة الزوار", "fig_gender_sub": "النسبة من الداخلين",
-        "fig_inout": "الداخلون مقابل الخارجين", "fig_weekly": "الأداء الأسبوعي",
-        "fig_measures": "مؤشرات إضافية", "measure": "المؤشر", "this_period": "هذه الفترة",
-        "previous_period": "الفترة السابقة", "change": "التغيّر", "key_figures": "الأرقام الرئيسية",
-        "metric": "المؤشر", "value": "القيمة", "context": "السياق", "line_of": "الخط {i} من {n}",
-        "line_id": "معرّف الخط", "no_data": "لم تُسجَّل أي قراءات لهذا النطاق خلال الفترة المحددة.",
-        "peak": "الذروة", "na": "غير متاح", "of_in": "من الداخلين", "active_hours": "ساعات نشطة",
-        "week_starting": "بداية الأسبوع", "days": "الأيام", "combined_tag": "إجمالي عبور الخطوط",
-        "people_in": "الداخلون", "no_lines": "لا توجد خطوط عدّ مطابقة للفلاتر المحددة.",
-        "all_lines": "جميع الخطوط المحددة", "line": "خط العدّ",
-    },
-}
-AR_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
-EN_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+TEXT = {"en": en.TEXT, "ar": ar.TEXT}
+V = {"en": en.V, "ar": ar.V}
+DAY_NAMES = {"en": en.DAY_NAMES, "ar": ar.DAY_NAMES}  # keyed by report_analytics.DAY_KEYS
+AR_MONTHS, EN_MONTHS = ar.MONTHS, en.MONTHS
 
 
 def label(metric: str, lang: str) -> str:
@@ -156,12 +105,6 @@ def visible_weeks(r: dict, m: dict) -> list:
     return out
 
 
-DAY_NAMES = {  # keyed by report_analytics.DAY_KEYS
-    "en": {"monday": "Monday", "tuesday": "Tuesday", "wednesday": "Wednesday", "thursday": "Thursday",
-           "friday": "Friday", "saturday": "Saturday", "sunday": "Sunday", "weekdays": "Weekdays", "weekend": "Weekend"},
-    "ar": {"monday": "الاثنين", "tuesday": "الثلاثاء", "wednesday": "الأربعاء", "thursday": "الخميس",
-           "friday": "الجمعة", "saturday": "السبت", "sunday": "الأحد", "weekdays": "أيام الأسبوع", "weekend": "عطلة نهاية الأسبوع"},
-}
 # Mirror DAY_COLORS / WEEKPART_COLORS in frontend analyticsHelpers.js so a weekday has one colour everywhere.
 DAY_COLORS = ["#6a4ce2", "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]  # Sunday first
 WEEKPART_COLORS = ["#17263C", "#C6A15B"]
@@ -307,88 +250,6 @@ MALE_COLOR, FEMALE_COLOR = "#3984D6", "#E98BAA"
 INK, MUTED, RULE, HATCH = "#1E293B", "#64748B", "#E3E8EF", "#CBD5E1"
 HEAT_OPACITY = [0.10, 0.30, 0.52, 0.76, 1.0]  # level 0 (readings, nobody in) .. level 4 (busiest band)
 
-V = {
-    "en": {
-        "brand": "People Counting", "report": "Visitor Report", "highlights_month": "Monthly Highlights",
-        "highlights": "Highlights", "people_in": "People In", "crossings_in": "Total Visitors",
-        
-        "busiest_hour": "Busiest Hour", "busiest_day": "Busiest day", "avg": "Average per Active Hour",
-        "avg_unit": "Visitors per active hour", "visitors_recorded": "{n} visitors recorded",
-        "people": "people", "lines": "Total Lines", "total": "Total Visitors",
-        "not_unique": "not unique visitors", "busiest_line": "Busiest line",
-        "when": "Visitor analysis details", "by_hour": "Visitors by hour",
-        "axis_hour": "Hour of day (Kuwait time)", "axis_visitors": "Visitors", "by_day": "Visitor History Report By Days",
-        "by_week": "Visitor History by Weeks", "week_n": "Week {i}", "total_visitors": "Total Visitors",
-        "who": "Demographic Report", "male": "Male", "female": "Female / Unclassified",
-        
-        "each_figure": "Each figure = 10% of people in", "walked_in": "Walked in", "walked_out": "Walked out",
-        "groups": "group arrivals", "groups_note": "events, not people",
-        "vs_prev": "vs previous period",
-        "kuwait": "Kuwait time", "data_through": "Data through", "recorded": "Data recorded",
-        "readings": "readings", "days_with_data": "days with data", "of": "of",
-        "month_to_date": "Month-to-Date", "period_to_date": "Period-to-Date",
-        "fewer": "Fewer", "more": "More", "no_data": "No data", "upcoming": "Upcoming",
-        "no_visitors": "No visitors recorded", "no_visitors_sub": "There are no sensor readings for this period.",
-        "no_lines": "No counting lines match the selected filters.",
-        "line_n": "Line {i} of {n}", "generated": "Generated", "page": "Page",
-        "period_label": "Reporting period", "downloaded_by": "Downloaded by",
-        "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
-        "distribution": "Traffic Distribution", "weekday_weekend": "Weekdays vs Weekend",
-        "by_dow": "Traffic by Day of Week", "n_entries": "{n} entries", "busiest_dow": "Busiest day", "share_note": "Share of People In for the selected period, Kuwait time",
-        
-        "zones_title": "Zone Analysis", "zone_visits": "Zone Visits", "dwell_sessions": "dwell sessions",
-        "avg_daily_visits": "Avg Daily Zone Visits", "per_day": "zone visits per day", "peak_occ": "Peak Occupancy",
-        "at_once": "people in the zone at once", "busiest_zone_hour": "Busiest Hour", "by_visits": "by zone visits",
-        "zone_compare": "Zone Comparison", "zone": "Zone", "share": "Share", "peak_at": "Peak occupancy at",
-        "avg_dwell": "Avg dwell", "zone_hourly": "Hourly zone activity", "zone_hourly_sub": "Zone visits by hour of day, Kuwait time",
-        "zone_daily": "Daily zone visits", "occ_trend": "Occupancy trend", "occ_trend_sub": "Daily peak occupancy (people at once)",
-        "avg_occ_na": "Average occupancy: not available. Empty periods are not recorded, so it cannot be calculated without estimating.",
-        "zone_note": "Zone visits are dwell sessions: one person can create several, so they are not people counts and are not added to line entries.",
-        "no_zone_data": "No zone readings in this period.", "zones_n": "{n} zones", "busiest_zone": "Busiest zone",
-        "howto": "Calendar Guide", "howto_nums": "<b>Top:</b> Date <span class=\"sep\">|</span> <b>Bottom:</b> Visitors (entries)",
-        "howto_colour": "<b>Light:</b> Low traffic → <b>Dark:</b> High traffic",
-    },
-    "ar": {
-        "brand": "People Counting", "report": "تقرير الزوار", "highlights_month": "أبرز أرقام الشهر",
-        "highlights": "أبرز الأرقام", "people_in": "الداخلون", "crossings_in": "إجمالي الزوار",
-        
-        "busiest_hour": "أكثر ساعة ازدحاماً", "busiest_day": "أكثر يوم ازدحاماً", "avg": "المتوسط لكل ساعة نشطة",
-        "avg_unit": "زائر لكل ساعة نشطة", "visitors_recorded": "عدد الزوار المسجلين: {n}",
-        "people": "شخص", "lines": "إجمالي الخطوط", "total": "إجمالي الزوار",
-        "not_unique": "ليسوا زواراً فريدين", "busiest_line": "الخط الأكثر ازدحاماً",
-        "when": "تفاصيل تحليل الزوار", "by_hour": "الزوار حسب الساعة",
-        "axis_hour": "ساعة اليوم (بتوقيت الكويت)", "axis_visitors": "الزوار", "by_day": "سجل الزوار حسب الأيام",
-        "by_week": "سجل الزوار حسب الأسابيع", "week_n": "الأسبوع {i}", "total_visitors": "إجمالي الزوار",
-        "who": "التقرير الديموغرافي", "male": "ذكور", "female": "إناث / غير مصنفين",
-        
-        "each_figure": "كل شكل = 10% من الداخلين", "walked_in": "دخلوا", "walked_out": "خرجوا",
-        "groups": "مرات وصول مجموعات", "groups_note": "أحداث وليست أشخاصاً",
-        "vs_prev": "مقارنة بالفترة السابقة",
-        "kuwait": "توقيت الكويت", "data_through": "البيانات حتى", "recorded": "البيانات المسجلة",
-        "readings": "قراءة", "days_with_data": "أيام بها بيانات", "of": "من",
-        "month_to_date": "منذ بداية الشهر حتى تاريخه", "period_to_date": "حتى تاريخه",
-        "fewer": "أقل", "more": "أكثر", "no_data": "لا توجد بيانات", "upcoming": "قادم",
-        "no_visitors": "لم يُسجَّل أي زوار", "no_visitors_sub": "لا توجد قراءات للمستشعر في هذه الفترة.",
-        "no_lines": "لا توجد خطوط عدّ مطابقة للفلاتر المحددة.",
-        "line_n": "الخط {i} من {n}", "generated": "تاريخ الإنشاء", "page": "صفحة",
-        "period_label": "فترة التقرير", "downloaded_by": "تم التنزيل بواسطة",
-        "weekdays": ["أحد", "إثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"],
-        "distribution": "توزيع الحركة", "weekday_weekend": "أيام الأسبوع مقابل عطلة نهاية الأسبوع",
-        "by_dow": "الحركة حسب أيام الأسبوع", "n_entries": "{n} داخلين", "busiest_dow": "أكثر الأيام ازدحامًا", "share_note": "النسبة من الداخلين خلال الفترة المحددة، بتوقيت الكويت",
-        
-        "zones_title": "تحليل المناطق", "zone_visits": "زيارات المناطق", "dwell_sessions": "جلسات مكوث",
-        "avg_daily_visits": "متوسط الزيارات اليومية", "per_day": "زيارة للمناطق يومياً", "peak_occ": "ذروة الإشغال",
-        "at_once": "شخص في المنطقة في وقت واحد", "busiest_zone_hour": "أكثر ساعة نشاطاً", "by_visits": "حسب زيارات المناطق",
-        "zone_compare": "مقارنة المناطق", "zone": "المنطقة", "share": "النسبة", "peak_at": "وقت ذروة الإشغال",
-        "avg_dwell": "متوسط المكوث", "zone_hourly": "نشاط المناطق بالساعة", "zone_hourly_sub": "زيارات المناطق حسب ساعة اليوم، بتوقيت الكويت",
-        "zone_daily": "زيارات المناطق اليومية", "occ_trend": "اتجاه الإشغال", "occ_trend_sub": "ذروة الإشغال اليومية (أشخاص في وقت واحد)",
-        "avg_occ_na": "متوسط الإشغال: غير متاح. لا تُسجَّل الفترات الخالية، لذلك لا يمكن حسابه دون تقدير.",
-        "zone_note": "زيارات المناطق هي جلسات مكوث: قد يُنشئ الشخص الواحد أكثر من جلسة، لذلك لا تمثل عدد أشخاص ولا تُضاف إلى الدخول عبر الخطوط.",
-        "no_zone_data": "لا توجد قراءات للمناطق في هذه الفترة.", "zones_n": "{n} مناطق", "busiest_zone": "المنطقة الأكثر نشاطاً",
-        "howto": "دليل التقويم", "howto_nums": "<b>الأعلى:</b> التاريخ <span class=\"sep\">|</span> <b>الأسفل:</b> الزوار (الداخلون)",
-        "howto_colour": "<b>فاتح:</b> حركة منخفضة ← <b>داكن:</b> حركة مرتفعة",
-    },
-}
 
 _ids = itertools.count(1)
 _SVG_FONT = "font-family=\"Geist, 'IBM Plex Sans Arabic', sans-serif\""

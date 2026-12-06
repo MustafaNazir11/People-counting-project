@@ -26,7 +26,7 @@ function sumDays(rows, from, to) {
     acc.children += num(row.children_in)
     acc.groups   += num(row.group_in)
   }
-  // Unclassified entries count as female, same as the Analytics page.
+  // Non-male entries count as female, same as the Analytics page.
   acc.female += Math.max(0, acc.in - acc.male - acc.female)
   return acc
 }

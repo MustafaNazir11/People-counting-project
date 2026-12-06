@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import {
   ArrowDownRight,
-  ArrowUpRight,
   BarChart2,
   Mars,
   PieChart as PieChartIcon,
@@ -306,7 +305,7 @@ export function AgeDistribution({ ageDist, loading, title, description, countLab
 // ─── Children Analytics ───────────────────────────────────────────────────────
 export function ChildrenAnalytics({ loading, totals }) {
   const { t } = useTranslation()
-  const hasData = (totals?.childrenIn ?? 0) > 0 || (totals?.childrenOut ?? 0) > 0
+  const hasData = (totals?.childrenIn ?? 0) > 0
 
   return (
     <section className="card">
@@ -314,10 +313,9 @@ export function ChildrenAnalytics({ loading, totals }) {
         title={t('analytics.childrenAnalytics')}
         description={t('analytics.childrenAnalyticsDesc')}
       />
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4">
         {[
           { label: t('analytics.childrenEntries'), icon: ArrowDownRight, value: totals?.childrenIn  ?? 0 },
-          { label: t('analytics.childrenExits'),   icon: ArrowUpRight,   value: totals?.childrenOut ?? 0 },
         ].map(({ label, icon: Icon, value }) => (
           <div key={label} className="rounded-lg border border-line bg-subtle p-5">
             <div className="flex items-center gap-2 text-sm font-medium text-body">
@@ -358,7 +356,7 @@ export function StoreComparisonChart({ data, loading }) {
       <SectionHeading title={t('analytics.storeComparison')} description={t('analytics.storeComparisonDesc')} />
       <div className="h-[240px] w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <BarChart data={data} margin={{ top: 20, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid stroke="#F1ECE2" vertical={false} />
             <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} height={X_AXIS_H} label={xAxisLabel(t('axis.store'))} />
             <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} width={60} allowDecimals={false} label={yAxisLabel(t('axis.lineCrossings'))} />
@@ -366,6 +364,7 @@ export function StoreComparisonChart({ data, loading }) {
             <Bar dataKey="total" radius={[4, 4, 0, 0]} maxBarSize={56}>
               {/* data is sorted by total, so the busiest store leads */}
               {data.map((d, i) => <Cell key={d.name} fill={i === 0 && d.total > 0 ? PEAK_COLOR : NEUTRAL_FILL} />)}
+              <LabelList position="top" formatter={(v) => (v ? arNum(v) : '')} fill="#253247" fontSize={12} fontWeight={600} />
             </Bar>
           </BarChart>
         </ResponsiveContainer>

@@ -43,7 +43,7 @@ METRICS = {
     "weekly_footfall": ("footfall", "Weekly Footfall", "الحركة الأسبوعية", ("weekly",)),
     "traffic_distribution": ("footfall", "Traffic Distribution", "توزيع الحركة", ("traffic_distribution",)),
     "male": ("demographics", "Male Visitors", "الزوار الذكور", ("male", "male_pct")),
-    "female_unclassified": ("demographics", "Female / Unclassified Visitors", "الزائرات / غير المصنفين",
+    "female_unclassified": ("demographics", "Female Visitors", "الزائرات",
                             ("female_unclassified", "female_unclassified_pct")),
     "group_arrivals": ("demographics", "Group Arrivals", "وصول المجموعات", ("group_arrivals",)),
     "age_distribution": ("demographics", "Age Distribution", "التوزيع العمري", ("age_dist",)),
@@ -57,10 +57,6 @@ COMBINED_LABEL = {"en": "Total Visitors", "ar": "إجمالي الزوار"}
 COMBINED_NOTE = {
     "en": "One person may be counted on more than one line.",
     "ar": "قد يُحتسب الشخص الواحد على أكثر من خط.",
-}
-FEMALE_NOTE = {
-    "en": "Female / Unclassified includes visitors the sensor could not confidently classify.",
-    "ar": "تشمل فئة الإناث / غير المصنفين الزوار الذين لم يتمكن المستشعر من تصنيفهم بثقة.",
 }
 
 # Calculated but not exposed in the UI, preview, CSV or PDF until its accuracy is validated.
@@ -213,7 +209,7 @@ def summarise(totals: dict, hourly: dict, daily: dict, active_hours: int,
     """
     entries, exits = totals["entries"], totals["exits"]
     male = totals["male"]
-    female_unclassified = entries - male  # ingestion assigns unclassified to female
+    female_unclassified = entries - male  # everyone not counted as male
 
     hourly_rows = [
         {"hour": h, "label": _hour_label(h),

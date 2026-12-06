@@ -1,4 +1,4 @@
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useTranslation } from 'react-i18next'
 import { arNum } from '../../utils/arNum'
 import { NEUTRAL_FILL, PEAK_COLOR, X_AXIS_H, tooltipStyle, xAxisLabel, yAxisLabel } from './analyticsHelpers'
@@ -29,7 +29,7 @@ export default function RegionAnalytics({ regions, loading }) {
         <>
           <div className="h-[280px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <BarChart data={data} margin={{ top: 20, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="#F1ECE2" vertical={false} />
                 <XAxis dataKey="region_name" tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} height={X_AXIS_H} label={xAxisLabel(t('axis.zone'))} />
                 <YAxis tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} tickFormatter={arNum} allowDecimals={false} width={60} label={yAxisLabel(t('analytics.regionVisitors'))} />
@@ -41,6 +41,7 @@ export default function RegionAnalytics({ regions, loading }) {
                 <Bar dataKey="visitors" radius={[4, 4, 0, 0]} maxBarSize={48}>
                   {/* sorted by visitors, so the busiest region leads */}
                   {data.map((r, i) => <Cell key={`${r.sensor_id}:${r.region_uuid}`} fill={i === 0 ? PEAK_COLOR : NEUTRAL_FILL} />)}
+                  <LabelList position="top" formatter={(v) => (v ? arNum(v) : '')} fill="#253247" fontSize={12} fontWeight={600} />
                 </Bar>
               </BarChart>
             </ResponsiveContainer>

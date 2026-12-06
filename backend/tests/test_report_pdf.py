@@ -203,7 +203,7 @@ def test_donut_labels_sit_outside_without_overlap_or_clipping():
     items = [{"key": k, "entries": e, "percentage": p} for k, e, p in
              zip(days, [10, 0, 5, 5, 5, 20, 3], [20.8, 0, 10.4, 10.4, 10.4, 41.7, 6.3])]
     svg = str(donut(items, ["#000"] * 7, "People In", DAY_NAMES["en"]))
-    assert svg.count("<polyline") == 7 and "Tuesday" in svg and "41.7%" in svg  # a 0% day keeps its label
+    assert svg.count("<polyline") == 6 and "Tuesday" not in svg and "41.7%" in svg  # a 0% day gets no label
 
 
 def test_calendar_month_title_shows_that_months_total():

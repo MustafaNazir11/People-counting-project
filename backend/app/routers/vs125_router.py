@@ -23,7 +23,6 @@ from app.services.vs125_service import (
     ingest_device_report,
     ingest_region_report
 )
-from app.services.midnight_reset import run_midnight_reset
 # Dates are Kuwait calendar days, matching reports.
 from app.services.report_analytics import _utc_bound
 
@@ -345,20 +344,6 @@ async def vs125_device_webhook(
     }
 
 
-@router.post("/reset-occupancy")
-async def manual_occupancy_reset(
-    target_date: date | None = None,
-    current_user: dict = Depends(get_current_user),
-):
-    """
-    Manually trigger the midnight occupancy reset for a given date.
-    Defaults to yesterday UTC if no date is supplied.
-    Useful for fixing a stuck counter without restarting the server.
-    """
-    summary = await run_midnight_reset(target_date, triggered_by="manual:api")
-    return summary
-
-
 @router.get("/occupancy")
 async def get_vs125_occupancy(
     current_user: dict = Depends(get_current_user),
@@ -394,6 +379,7 @@ async def get_vs125_readings(
     end_date: date | None = Query(default=None),
     limit: int = Query(default=1000, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),
+    order: str = Query(default="asc", pattern="^(asc|desc)$"),  # desc = newest first (Reports' recent readings)
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -405,7 +391,7 @@ async def get_vs125_readings(
 
 
     query = (
-        select(SensorLineReading, Store.id, Store.name)
+        select(SensorLineReading, Store.id, Store.name, Sensor.name)
         .options(
             load_only(
                 SensorLineReading.id,
@@ -462,10 +448,11 @@ async def get_vs125_readings(
         query = query.where(SensorLineReading.recorded_at < _utc_bound(end_date + timedelta(days=1)))
 
     # Stable ascending order prevents new reports from shifting earlier pages.
-    query = query.order_by(
-        SensorLineReading.received_at.asc(),
-        SensorLineReading.id.asc(),
-    ).offset(offset).limit(limit + 1)
+    if order == "desc":
+        query = query.order_by(SensorLineReading.received_at.desc(), SensorLineReading.id.desc())
+    else:
+        query = query.order_by(SensorLineReading.received_at.asc(), SensorLineReading.id.asc())
+    query = query.offset(offset).limit(limit + 1)
 
     result = await db.execute(query)
     fetched_rows = result.all()
@@ -483,6 +470,7 @@ async def get_vs125_readings(
                 "sensor_id": row.sensor_id,
                 "store_id": store_id,
                 "store_name": store_name,
+                "sensor_name": sensor_name,
                 "line_id": row.line_id,
                 "line_name": row.line_name,
                 "individuals_in": row.individuals_in,
@@ -512,7 +500,7 @@ async def get_vs125_readings(
                 "is_correction": row.is_correction,
                 "correction_reason": row.correction_reason,
             }
-            for row, store_id, store_name in rows
+            for row, store_id, store_name, sensor_name in rows
         ],
     }
 

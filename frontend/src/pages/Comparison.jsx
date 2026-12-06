@@ -554,7 +554,7 @@ function HourStrip({ rows, s, labels, perDayNote, className }) {
   )
 }
 
-// 100% bar per side: male vs female / unclassified, 2px gap between segments.
+// 100% bar per side: male vs female, 2px gap between segments.
 function GenderSplit({ s, labels }) {
   const { t } = useTranslation()
   const L = (id) => t(`reports.metrics.${id}`)
@@ -562,7 +562,6 @@ function GenderSplit({ s, labels }) {
   return (
     <Card
       title={t('comparison.visitorComposition')}
-      subtitle={t('comparison.femaleCombinedNote')}
       footer={<><span className="text-muted">{t('comparison.femaleShare')}:</span><Deltas values={pick(s, (x) => x.femalePct)} points /></>}
     >
       <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-body">
@@ -876,7 +875,7 @@ export function ZoneResults({ results }) {
   const { labels } = results
   const z = { a: results.a, b: results.b }
   const v = (k) => ({ a: z.a?.[k] ?? null, b: z.b?.[k] ?? null })
-  // Same rule as footfall: female / unclassified = visits − male.
+  // Same rule as footfall: female = visits − male.
   const gender = Object.fromEntries(SIDES.map((id) => {
     const r = z[id], visits = r?.visitors ?? 0, male = r?.visitors_male ?? 0
     return [id, { has: visits > 0, male, female: visits - male, malePct: pct1(male, visits), femalePct: pct1(visits - male, visits) }]

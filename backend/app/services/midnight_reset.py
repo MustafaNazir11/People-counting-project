@@ -51,7 +51,7 @@ async def run_midnight_reset(
     triggered_by is stored in correction_reason so every synthetic row
     is self-documenting:
       - "scheduler"       automatic nightly job at 00:01 UTC
-      - "manual:api"      POST /sensors/vs125/reset-occupancy endpoint
+      - "manual:api"      old POST /sensors/vs125/reset-occupancy (removed: it was cross-tenant)
       - any other string  custom caller label
     """
     if closing_date is None:

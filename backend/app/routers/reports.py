@@ -21,7 +21,6 @@ from app.services.report_analytics import (
     AGE_BUCKETS,
     COMBINED_LABEL,
     COMBINED_NOTE,
-    FEMALE_NOTE,
     HIDDEN_METRICS,
     MAX_LINES,
     MAX_ZONES,
@@ -110,7 +109,6 @@ async def _report(req: ReportRequest, user: dict, db: AsyncSession) -> dict:
     )).one()
     report["insights"] = pdf_service.insights(report, req.language)
     report["notes"] = {
-        "female_unclassified": FEMALE_NOTE[req.language],
         "combined": COMBINED_NOTE[req.language],
         "zones": ZONE_NOTE[req.language],
     }
@@ -264,8 +262,8 @@ async def export_csv(
         *([("Busiest Day", lambda x: x["busiest_day"] and x["busiest_day"]["date"]),
            ("Busiest Day People In", lambda x: x["busiest_day"] and x["busiest_day"]["entries"])] if "busiest_day" in m else []),
         *([("Male Visitors", lambda x: x["male"]), ("Male %", lambda x: x["male_pct"])] if "male" in m else []),
-        *([("Female / Unclassified Visitors", lambda x: x["female_unclassified"]),
-           ("Female / Unclassified %", lambda x: x["female_unclassified_pct"])] if "female_unclassified" in m else []),
+        *([("Female Visitors", lambda x: x["female_unclassified"]),
+           ("Female %", lambda x: x["female_unclassified_pct"])] if "female_unclassified" in m else []),
         *([("Group Arrivals", lambda x: x["group_arrivals"])] if "group_arrivals" in m else []),
         *([("Active Hours", lambda x: x["active_hours"]),
            ("Avg Entries per Active Hour", lambda x: x["avg_entries_per_active_hour"])] if "avg_entries_per_active_hour" in m else []),
@@ -385,7 +383,7 @@ async def email_report(
     recipients = list(dict.fromkeys(str(r).lower() for r in req.recipients))
     try:
         await email_service.send_report(
-            recipients, f"{name} · {period}",
+            recipients, name,  # the default name already carries the date range
             f"{name}\nPeriod: {period}\n\nThe report is attached. Sent from the People Counting dashboard.",
             file.body, _filename(req, req.attachment), file.media_type.split(";")[0],
         )

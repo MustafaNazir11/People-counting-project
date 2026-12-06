@@ -97,7 +97,7 @@ export default function App() {
       ) : activePage === 'Events' ? (
         <Events token={auth.token} onOpenReport={(ev) => { setReportEvent(ev); setActivePage('Reports') }} />
       ) : activePage === 'Reports' ? (
-        <Reports token={auth.token} onOpenAnalytics={() => navigate('Analytics')} initialEvent={reportEvent} />
+        <Reports token={auth.token} initialEvent={reportEvent} />
       ) : (
         <Overview token={auth.token} />
       )}

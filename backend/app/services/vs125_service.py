@@ -555,7 +555,7 @@ def _normalize_device_line(
     female_in = _read_count(count_source, "female_in", suffix=suffix)
     female_out = _read_count(count_source, "female_out", suffix=suffix)
 
-    # Assign unclassified individuals to female
+    # Everyone not counted as male is counted as female
     female_in += max(0, (_read_count(total, "in", suffix=suffix)) - male_in - female_in)
     female_out += max(0, (_read_count(total, "out", suffix=suffix))  - male_out - female_out)
 

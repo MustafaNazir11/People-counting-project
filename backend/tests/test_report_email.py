@@ -73,7 +73,7 @@ def test_endpoint_sends_export_and_dedupes(monkeypatch):
     out = asyncio.run(reports.email_report(req, {}, None))
     assert out == {"sent_to": ["a@x.com", "b@x.com"]}
     recipients, subject, _body, data, filename, mime = sent["args"]
-    assert subject == "Diwali · 2026-11-08 to 2026-11-12"
+    assert subject == "Diwali"  # the report name carries the dates; subject does not repeat them
     assert (data, mime, filename.endswith(".csv")) == (b"a,b", "text/csv", True)
     assert req.start_date == date(2026, 11, 8)
 

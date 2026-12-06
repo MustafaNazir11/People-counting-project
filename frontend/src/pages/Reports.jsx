@@ -17,6 +17,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  LabelList,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -56,14 +57,6 @@ export const ALL_METRIC_IDS = METRIC_GROUPS.flatMap((g) => g.metrics)
 export const DEFAULT_METRICS = ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall', 'male', 'female_unclassified']
 
 // ─── Static fallback rows (kept intact) ────────────────────────────────────
-const STATIC_ROWS = [
-  { timestamp: '2026-11-03T08:45:00Z', store: 'City Center', sensor: 'North Entry', entries: 188, exits: 104, male: 102, female: 86,  status: 'Healthy' },
-  { timestamp: '2026-11-03T08:30:00Z', store: 'City Center', sensor: 'North Entry', entries: 176, exits: 109, male: 99,  female: 77,  status: 'Peak' },
-  { timestamp: '2026-11-03T08:15:00Z', store: 'City Center', sensor: 'South Exit',  entries: 131, exits: 158, male: 76,  female: 55,  status: 'Stable' },
-  { timestamp: '2026-11-03T08:00:00Z', store: 'City Center', sensor: 'North Entry', entries: 162, exits: 122, male: 88,  female: 74,  status: 'Healthy' },
-  { timestamp: '2026-11-02T18:45:00Z', store: 'City Center', sensor: 'West Gate',   entries: 94,  exits: 87,  male: 52,  female: 42,  status: 'Low traffic' },
-]
-
 // ─── Helpers ────────────────────────────────────────────────────────────────
 // Kuwait calendar day; toISOString() gave the UTC day (wrong 00:00–03:00 Kuwait).
 const today = () => kuwaitToday()
@@ -72,14 +65,6 @@ function formatDateTime(value) {
   return new Intl.DateTimeFormat('en-US', {
     month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
   }).format(new Date(value))
-}
-
-function getStatusTone(status) {
-  const l = status.toLowerCase()
-  if (l.includes('peak'))   return 'bg-gold-soft text-warning-dark border-gold-line'
-  if (l.includes('low'))    return 'bg-subtle text-body border-line'
-  if (l.includes('stable')) return 'bg-success-soft text-success-dark border-success-line'
-  return 'bg-blue-soft text-navy border-blue-line'
 }
 
 function downloadBlob({ blob, filename }) {
@@ -368,13 +353,14 @@ function EventDropdown({ value, onChange, savedEvents, onDelete }) {
       </button>
       {open && (
         <div role="listbox" className="absolute z-20 mt-1 max-h-80 w-full overflow-y-auto rounded-lg border border-line bg-white p-1 shadow-[0_8px_24px_rgba(23,38,60,0.12)]">
-          {presets.map(row)}
           {saved.length > 0 && (
             <>
-              <p className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">{t('reports.savedEvents')}</p>
+              <p className="px-2.5 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">{t('reports.savedEvents')}</p>
               {saved.map(row)}
+              <div className="my-1 border-t border-subtle" />
             </>
           )}
+          {presets.map(row)}
           <div className="my-1 border-t border-subtle" />
           {row(custom)}
         </div>
@@ -546,14 +532,30 @@ export function Panel({ title, wide, children }) {
   )
 }
 
-export function HBar({ label, value, max, color, suffix }) {
+export function HBar({ label, value, max, color, pct: pctLabel }) {
+  const w = max ? (100 * value) / max : 0
+  if (pctLabel != null) {
+    // Label sits inside the fill at its end; too-narrow fills put it just past the end instead.
+    const inside = w >= 18
+    const tag = <bdi className={`whitespace-nowrap text-sm font-bold tabular-nums ${inside ? 'text-white' : 'ms-2 text-ink'}`}>{pctLabel}</bdi>
+    return (
+      <div className="mb-3 flex items-center gap-3 text-sm">
+        <span className="w-24 shrink-0 truncate text-body sm:w-36"><bdi>{label}</bdi></span>
+        <div className="flex h-8 flex-1 items-center overflow-hidden rounded-full bg-subtle">
+          <div className={`flex h-full items-center justify-end rounded-full ${inside ? 'px-3' : ''}`} style={{ width: `${w}%`, background: color }}>{inside && tag}</div>
+          {!inside && tag}
+        </div>
+        <span className="w-16 shrink-0 text-end tabular-nums text-ink sm:w-20"><bdi>{num(value)}</bdi></span>
+      </div>
+    )
+  }
   return (
     <div className="mb-2 flex items-center gap-3 text-sm">
       <span className="w-24 shrink-0 truncate text-body sm:w-36"><bdi>{label}</bdi></span>
       <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-subtle">
         <div className="h-full rounded-full" style={{ width: `${max ? (100 * value) / max : 0}%`, background: color }} />
       </div>
-      <span className="w-20 shrink-0 text-end tabular-nums text-ink sm:w-28"><bdi>{num(value)}</bdi>{suffix && <bdi>{suffix}</bdi>}</span>
+      <span className="w-20 shrink-0 text-end tabular-nums text-ink sm:w-28"><bdi>{num(value)}</bdi></span>
     </div>
   )
 }
@@ -564,13 +566,13 @@ export function FootfallBars({ data, xKey, xFormat, tipFormat, xLabel, yLabel, s
   return (
     <div className="h-[240px] w-full" dir="ltr">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barGap={2}>
+        <BarChart data={data} margin={{ top: 20, right: 8, left: 0, bottom: 4 }} barGap={2}>
           <CartesianGrid stroke="#FAF8F3" vertical={false} />
           <XAxis dataKey={xKey} tickFormatter={xFormat} minTickGap={6} tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} height={X_AXIS_H} label={xAxisLabel(xLabel)} />
           <YAxis tickLine={false} axisLine={false} tick={{ fill: '#788394', fontSize: 11 }} width={56} allowDecimals={false} tickFormatter={arNum} label={yAxisLabel(yLabel)} />
           <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => (multi ? [v == null ? '–' : arNum(v), name] : [arNum(v)])} labelFormatter={tipFormat} />
           {series.map((s) => (
-            <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={multi ? 18 : 36} />
+            <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={multi ? 18 : 36}><LabelList position="top" formatter={(v) => (v ? arNum(v) : '')} fill="#253247" fontSize={10} fontWeight={600} /></Bar>
           ))}
         </BarChart>
       </ResponsiveContainer>
@@ -622,8 +624,15 @@ function MetricPanels({ m, r }) {
       )}
       {('male' in m || 'female_unclassified' in m) && (
         <Panel title={[('male' in m) && L('male'), ('female_unclassified' in m) && L('female_unclassified')].filter(Boolean).join(' / ')}>
-          {'male' in m && <HBar label={L('male')} value={m.male} max={m.male + (m.female_unclassified ?? 0)} color={COLORS.blue} suffix={` · ${pct(m.male_pct)}`} />}
-          {'female_unclassified' in m && <HBar label={L('female_unclassified')} value={m.female_unclassified} max={(m.male ?? 0) + m.female_unclassified} color={COLORS.female} suffix={` · ${pct(m.female_unclassified_pct)}`} />}
+          <div className="mb-2 text-end text-xs font-medium text-faint">{t('reports.numberOfVisitors')}</div>
+          {'male' in m && <HBar label={L('male')} value={m.male} max={m.male + (m.female_unclassified ?? 0)} color={COLORS.blue} pct={pct(m.male_pct)} />}
+          {'female_unclassified' in m && <HBar label={L('female_unclassified')} value={m.female_unclassified} max={(m.male ?? 0) + m.female_unclassified} color={COLORS.female} pct={pct(m.female_unclassified_pct)} />}
+          {'male' in m && 'female_unclassified' in m && (
+            <div className="mt-1 flex items-center justify-between border-t border-subtle pt-3 text-sm font-semibold text-ink">
+              <span>{t('reports.totalVisitors')}</span>
+              <bdi className="tabular-nums">{num(m.male + m.female_unclassified)}</bdi>
+            </div>
+          )}
         </Panel>
       )}
       {'daily' in m && (
@@ -817,7 +826,7 @@ function ReportPreview({ result, onClearReport }) {
 // ─── Main component ──────────────────────────────────────────────────────────
 
 // initialEvent: a saved event to open with (from the Events page).
-export default function Reports({ token, onOpenAnalytics, initialEvent = null }) {
+export default function Reports({ token, initialEvent = null }) {
   const { t, i18n } = useTranslation()
 
   // ── Store / sensor / line ──────────────────────────────────────────────────
@@ -1054,10 +1063,8 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
       setReportError(t('reports.selectMetricError'))
       return null
     }
-    let name = reportName.trim()
-    if (!name && reportMode === 'event') name = eventName
     return {
-      report_name: name || null,
+      report_name: reportName.trim() || defaultReportName,
       start_date: startDate,
       end_date: endDate,
       store_ids: selectedStoreId === 'all' ? [] : [Number(selectedStoreId)],
@@ -1104,8 +1111,21 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
     }
   }
 
+  // Newest stored readings across the stores this user can access.
+  const [recent, setRecent] = useState({ rows: null, error: '' })
+  useEffect(() => {
+    const controller = new AbortController()
+    apiFetch('/sensors/vs125/readings?order=desc&limit=10', token, { signal: controller.signal })
+      .then((data) => setRecent({ rows: data.readings, error: '' }))
+      .catch((err) => { if (err.name !== 'AbortError') setRecent({ rows: [], error: err.message }) })
+    return () => controller.abort()
+  }, [token])
+
   // ── Live totals for the current filters (shown until a report is generated) ─
   const [startDate, endDate] = resolveDateRange()
+  // Used when the name field is left empty: base name · date range · event name (event reports only).
+  const defaultReportName = [t('reports.reportNamePlaceholder'), eventRange(startDate, endDate), reportMode === 'event' && eventName]
+    .filter(Boolean).join(' · ')
   const lineKeys = toLineKeys(lines, selectedLines)
   const totalsKey = JSON.stringify([startDate, endDate, selectedStoreId, selectedSensorId, lineKeys])
   const [liveTotals, setLiveTotals] = useState(null)
@@ -1148,7 +1168,7 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
     : stores.find((s) => String(s.id) === selectedStoreId)?.name ?? '–'
   const sensorLabel = selectedSensorId === 'all' ? null : filteredSensors.find((s) => String(s.id) === selectedSensorId)?.name
   const reportSummary = [
-    [t('reports.reportName'), reportName.trim() || (reportMode === 'event' && eventName) || t('reports.reportNamePlaceholder')],
+    [t('reports.reportName'), reportName.trim() || defaultReportName],
     [t('common.store'), sensorLabel ? `${storeLabel} · ${sensorLabel}` : storeLabel],
     [t('reports.countingLines'), selectedLines.size ? t('reports.ofTotal', { count: arNum(selectedLines.size), total: arNum(lines.length) }) : t('reports.allLines')],
     [t('reports.zoneAnalysis'), selectedZones.size ? arNum(selectedZones.size) : t('reports.none')],
@@ -1157,26 +1177,6 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
   // ─── Render ─────────────────────────────────────────────────────────────────
   return (
     <section className="space-y-6" style={{ fontFamily: 'Geist, Inter, Arial, sans-serif' }}>
-
-      {/* ── Existing header (unchanged) ── */}
-      <header className="rounded-[20px] border border-line bg-white p-5 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-7">
-        <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">{t('reports.title')}</p>
-            <h1 className="mt-2 text-2xl font-semibold tracking-[-0.06em] text-ink sm:text-3xl">{t('reports.pageTitle')}</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-body">
-              {t('reports.pageSubtitle')}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenAnalytics}
-            className="inline-flex items-center justify-center rounded-full border border-ink bg-ink px-4 py-2.5 text-sm font-medium text-white transition hover:bg-navy-hover"
-          >
-            {t('reports.openAnalytics')}
-          </button>
-        </div>
-      </header>
 
       {/* ── Existing summary cards (unchanged) ── */}
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
@@ -1200,9 +1200,12 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
           <Step n={1} title={t('reports.detailsTitle')} desc={t('reports.detailsDesc')}>
             <div className="grid grid-cols-1 gap-x-8 gap-y-4 lg:grid-cols-2">
               <FieldRow label={t('reports.reportName')}>
-                <input type="text" value={reportName} onChange={(e) => setReportName(e.target.value)}
-                  placeholder={reportMode === 'event' && eventName ? eventName : t('reports.reportNamePlaceholder')} maxLength={120}
-                  className={`${inputCls} h-11 font-medium sm:h-11 sm:text-base`} />
+                <div className="relative">
+                  <input type="text" value={reportName} onChange={(e) => setReportName(e.target.value)}
+                    placeholder={defaultReportName} maxLength={120}
+                    className={`${inputCls} h-11 pe-24 font-medium sm:h-11 sm:text-base`} />
+                  <span className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-xs text-faint">({t('reports.optional')})</span>
+                </div>
               </FieldRow>
 
               <div className="flex flex-col gap-1.5">
@@ -1306,7 +1309,7 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
                       allDisabled={!lines.length} clearDisabled={!selectedLines.size} />
                   </div>
                 </div>
-                <div className="grid max-h-56 grid-cols-1 gap-px overflow-y-auto rounded-xl bg-subtle p-1.5 sm:grid-cols-2 xl:grid-cols-3">
+                <div className="grid max-h-56 grid-cols-1 gap-px overflow-y-auto rounded-xl bg-subtle p-1.5">
                   {linesLoading ? (
                     <div className="col-span-full flex justify-center py-2"><Loader2 size={16} className="animate-spin text-muted" /></div>
                   ) : linesState.error ? (
@@ -1465,7 +1468,7 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
         />
       )}
 
-      {/* ── Existing: Recent readings table (unchanged) ── */}
+      {/* ── Recent readings table (newest stored readings) ── */}
       <div className="rounded-[20px] border border-line bg-white p-4 shadow-[0px_1px_1px_rgba(0,0,0,0.04)] sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1473,7 +1476,7 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
             <p className="mt-1 text-sm text-muted">{t('reports.recentReadingsDesc')}</p>
           </div>
           <div className="rounded-full border border-line bg-subtle px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-body">
-            {STATIC_ROWS.length} {t('reports.records')}
+            {arNum(recent.rows?.length ?? 0)} {t('reports.records')}
           </div>
         </div>
 
@@ -1490,27 +1493,27 @@ export default function Reports({ token, onOpenAnalytics, initialEvent = null })
                     t('reports.colExits'),
                     t('reports.colMale'),
                     t('reports.colFemale'),
-                    t('reports.colStatus'),
                   ].map((h) => (
                     <th key={h} className="px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-subtle bg-white">
-                {STATIC_ROWS.map((row) => (
-                  <tr key={`${row.timestamp}-${row.sensor}`} className="transition-colors hover:bg-subtle">
-                    <td className="px-4 py-3 text-sm text-ink">{formatDateTime(row.timestamp)}</td>
-                    <td className="px-4 py-3 text-sm text-ink">{row.store}</td>
-                    <td className="px-4 py-3 text-sm text-ink">{row.sensor}</td>
-                    <td className="px-4 py-3 text-sm tabular-nums text-ink">{row.entries}</td>
-                    <td className="px-4 py-3 text-sm tabular-nums text-ink">{row.exits}</td>
-                    <td className="px-4 py-3 text-sm tabular-nums text-ink">{row.male}</td>
-                    <td className="px-4 py-3 text-sm tabular-nums text-ink">{row.female}</td>
-                    <td className="px-4 py-3 text-sm">
-                      <span className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-medium ${getStatusTone(row.status)}`}>
-                        {row.status}
-                      </span>
+                {!recent.rows?.length ? (
+                  <tr>
+                    <td colSpan={7} className={`px-4 py-6 text-center text-sm ${recent.error ? 'text-red-700' : 'text-faint'}`} role={recent.error ? 'alert' : undefined}>
+                      {recent.rows === null ? t('common.loading') : recent.error || t('common.noData')}
                     </td>
+                  </tr>
+                ) : recent.rows.map((row) => (
+                  <tr key={row.id} className="transition-colors hover:bg-subtle">
+                    <td className="px-4 py-3 text-sm text-ink">{row.recorded_at ? formatDateTime(row.recorded_at) : '–'}</td>
+                    <td className="px-4 py-3 text-sm text-ink">{row.store_name}</td>
+                    <td className="px-4 py-3 text-sm text-ink">{row.sensor_name}{row.line_name && <span className="text-muted"> · {row.line_name}</span>}</td>
+                    <td className="px-4 py-3 text-sm tabular-nums text-ink">{arNum(row.individuals_in)}</td>
+                    <td className="px-4 py-3 text-sm tabular-nums text-ink">{arNum(row.individuals_out)}</td>
+                    <td className="px-4 py-3 text-sm tabular-nums text-ink">{arNum(row.male_in)}</td>
+                    <td className="px-4 py-3 text-sm tabular-nums text-ink">{arNum(row.female_in)}</td>
                   </tr>
                 ))}
               </tbody>

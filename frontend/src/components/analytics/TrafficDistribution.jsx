@@ -22,7 +22,7 @@ function donutLabels(fracs, cx, cy, R, gap, lo, hi) {
     a0 += 2 * Math.PI * f
     const s = Math.sin(m), c = Math.cos(m)
     return { i, right: s >= -1e-9, ax: cx + (R + 1) * s, ay: cy - (R + 1) * c, ex: cx + (R + 9) * s, y: cy - (R + 9) * c }
-  })
+  }).filter((l) => fracs[l.i])  // no slice, no label; the legend still lists zero days
   for (const right of [true, false]) {
     const side = labels.filter((l) => l.right === right).sort((p, q) => p.y - q.y)
     spread(side.map((l) => l.y), gap, lo, hi).forEach((y, k) => { side[k].y = y })

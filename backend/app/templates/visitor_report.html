@@ -231,7 +231,7 @@
       <div class="picto">{{ pictogram(male, fem, lang) }}</div>
       <div class="share-row">
         <div><span class="sw" style="background: {{ MALE }}"></span>{{ v.male }}<div class="pct" style="color: {{ MALE }}">{{ fmt_pct(m.male_pct) }}</div><div class="cnt">{{ fmt_num(m.male) }} {{ v.people }}</div></div>
-        <div><span class="sw" style="background: {{ FEMALE }}"></span>{{ v.female }}*<div class="pct" style="color: {{ FEMALE }}">{{ fmt_pct(m.female_unclassified_pct) }}</div><div class="cnt">{{ fmt_num(m.female_unclassified) }} {{ v.people }}</div></div>
+        <div><span class="sw" style="background: {{ FEMALE }}"></span>{{ v.female }}<div class="pct" style="color: {{ FEMALE }}">{{ fmt_pct(m.female_unclassified_pct) }}</div><div class="cnt">{{ fmt_num(m.female_unclassified) }} {{ v.people }}</div></div>
       </div>
       <div class="caption">{{ v.each_figure }}</div>
     {% else %}

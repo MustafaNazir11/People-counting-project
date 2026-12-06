@@ -212,8 +212,8 @@ def _line_insights(report: dict, lang: str) -> list[str]:
     if "male" in sel and m.get("male_pct") is not None:
         out.append(f"الزوار الذكور: {m['male_pct']}% من الداخلين." if ar else f"Male visitors: {m['male_pct']}% of people in.")
     if "female_unclassified" in sel and m.get("female_unclassified_pct") is not None:
-        out.append(f"الزائرات / غير المصنفين: {m['female_unclassified_pct']}% من الداخلين." if ar else
-                   f"Female / unclassified visitors: {m['female_unclassified_pct']}% of people in.")
+        out.append(f"الزائرات: {m['female_unclassified_pct']}% من الداخلين." if ar else
+                   f"Female visitors: {m['female_unclassified_pct']}% of people in.")
     if "group_arrivals" in sel:
         out.append(f"عدد مرات وصول المجموعات: {fmt_num(m['group_arrivals'])} (لا تُحتسب ضمن عدد الزوار)." if ar else
                    f"Group arrivals recorded: {fmt_num(m['group_arrivals'])} (events, not counted as visitors).")
@@ -382,7 +382,7 @@ def pictogram(male: int, female: int, lang: str) -> Markup:
 
 
 def bars(values, labels, color, width=680, height=180, x_title="", y_title="", min_max=0) -> Markup:
-    """Column chart: peak column solid with its value; others lighter, no per-bar numbers."""
+    """Column chart: every non-zero column labelled with its value; peak column solid and bold."""
     n = max(len(values), 1)
     left, right, top, bottom = 30 + (14 if y_title else 0), 4, 26, 22 + (16 if x_title else 0)
     pw, ph = width - left - right, height - top - bottom
@@ -402,8 +402,10 @@ def bars(values, labels, color, width=680, height=180, x_title="", y_title="", m
         is_peak = i == peak_i
         out.append(f'<rect x="{x:.1f}" y="{top + ph - bh:.1f}" width="{bw:.1f}" height="{bh:.1f}" rx="{min(3, bw / 4):.1f}" '
                    f'fill="{color}" fill-opacity="{1 if is_peak else .42}"/>')
-        if is_peak:
-            out.append(f'<text x="{x + bw / 2:.1f}" y="{top + ph - bh - 7:.1f}" text-anchor="middle" font-size="12" font-weight="700" fill="{INK}">{fmt_num(v)}</text>')
+        if v:
+            fs = 12 if is_peak else min(9, slot / 2.6)  # shrink so dense charts' labels don't collide
+            out.append(f'<text x="{x + bw / 2:.1f}" y="{top + ph - bh - (7 if is_peak else 4):.1f}" text-anchor="middle" font-size="{fs:.1f}" '
+                       f'font-weight="{700 if is_peak else 600}" fill="{INK if is_peak else MUTED}">{fmt_num(v)}</text>')
         if lab:
             out.append(f'<text x="{x + bw / 2:.1f}" y="{top + ph + 16}" text-anchor="middle" fill="{INK if is_peak else MUTED}" '
                        f'font-weight="{600 if is_peak else 400}">{escape(lab)}</text>')
@@ -435,8 +437,9 @@ def donut_labels(fracs: list[float], cx: float, cy: float, R: float, gap: float,
         m = a0 + math.pi * f  # mid-angle, clockwise from 12 o'clock (same as the slices)
         a0 += 2 * math.pi * f
         s, c = math.sin(m), math.cos(m)
-        labels.append({"i": i, "right": s >= -1e-9, "ax": cx + (R + 1) * s, "ay": cy - (R + 1) * c,
-                       "ex": cx + (R + 9) * s, "y": cy - (R + 9) * c})
+        if f:  # no slice, no label; the legend still lists zero days
+            labels.append({"i": i, "right": s >= -1e-9, "ax": cx + (R + 1) * s, "ay": cy - (R + 1) * c,
+                           "ex": cx + (R + 9) * s, "y": cy - (R + 9) * c})
     for right in (True, False):
         side = sorted((l for l in labels if l["right"] == right), key=lambda l: l["y"])
         for l, y in zip(side, spread([l["y"] for l in side], gap, lo, hi)):

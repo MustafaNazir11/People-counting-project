@@ -330,7 +330,7 @@ async def test_successful_ingestion_is_stored_against_authenticated_sensor(env):
         row = (await db.execute(select(SensorLineReading)
                                 .where(SensorLineReading.sensor_id == env.ids["b"]))).scalar_one()
         sensor_b = await db.get(Sensor, env.ids["b"])
-    # Parsing/aggregation unchanged: unclassified people are added to female.
+    # Parsing/aggregation unchanged: non-male people are counted as female.
     assert (row.individuals_in, row.male_in, row.female_in, row.group_in) == (7, 3, 4, 1)
     assert row.age_dist == [0, 0, 4, 0, 0, 0, 0, 0]
     assert sensor_b.status == "online" and sensor_b.last_seen_at is not None

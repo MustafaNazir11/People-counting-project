@@ -59,8 +59,8 @@ COMBINED_NOTE = {
     "ar": "قد يُحتسب الشخص الواحد على أكثر من خط.",
 }
 
-# Calculated but not exposed in the UI, preview, CSV or PDF until its accuracy is validated.
-HIDDEN_METRICS = {"age_distribution"}
+# Calculated but not exposed in the UI, preview, CSV or PDF (age_distribution was here until it was requested).
+HIDDEN_METRICS: set[str] = set()
 AGE_BUCKETS = ["4–12", "13–18", "19–27", "28–35", "36–45", "46–55", "55+", "Unknown"]
 
 

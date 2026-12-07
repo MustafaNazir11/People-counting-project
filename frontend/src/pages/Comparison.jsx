@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, AlertTriangle, ArrowLeftRight, ChevronDown, GitCompareArrows, Info, Loader2, Pencil, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiFetch, apiPost } from '../api'
 import useStores from '../hooks/useStores'
 import useSensors from '../hooks/useSensors'
 import useSavedEvents from '../hooks/useSavedEvents'
 import {
-  ENTRY_COLOR, EXIT_COLOR, FEMALE_COLOR, MALE_COLOR, PEAK_COLOR, X_AXIS_H, axisTick, formatDateShort, tooltipStyle, xAxisLabel,
+  AGE_BUCKET_KEYS, ENTRY_COLOR, EXIT_COLOR, FEMALE_COLOR, MALE_COLOR, PEAK_COLOR, X_AXIS_H, axisTick, formatDateShort, tooltipStyle, xAxisLabel,
 } from '../components/analytics/analyticsHelpers'
 import { arNum } from '../utils/arNum'
 import { addDays, daysInRange, initialPeriodState, kuwaitToday, monthBounds, resolvePeriod } from '../utils/periods'
@@ -26,7 +26,7 @@ const SIDE_COLOR = { a: ENTRY_COLOR, b: PEAK_COLOR, c: EXIT_COLOR, d: MALE_COLOR
 const sidesOf = (obj) => ALL_SIDES.filter((id) => id in obj)
 const sideName = (t, id) => (id === 'a' ? t('comparison.sideA') : id === 'b' ? t('comparison.sideB') : t('comparison.side', { side: id.toUpperCase() }))
 const METRICS = ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall',
-  'male', 'female_unclassified', 'exits', 'avg_entries_per_active_hour']
+  'male', 'female_unclassified', 'age_distribution', 'exits', 'avg_entries_per_active_hour']
 const PERIOD_TYPES = ['day', 'week', 'month', 'quarter', 'year', 'custom']
 
 // scope: who chooses what is counted ('shared' = once for both sides, else each side picks a store/sensor/line).
@@ -371,6 +371,7 @@ function summarize(report) {
     female: v(m?.female_unclassified),
     malePct: v(m?.male_pct),
     femalePct: v(m?.female_unclassified_pct),
+    ageDist: v(m?.age_dist),
     perActiveHour: v(m?.avg_entries_per_active_hour),
     exits: v(m?.exits),
     silentLines: report.lines.length > 1 ? report.lines.filter((l) => l.metrics.readings === 0).map((l) => l.line_name) : [],
@@ -411,7 +412,6 @@ function SideSummary({ id, s, label }) {
   const warnings = []
   if (!s.lines) warnings.push(t('comparison.noLines'))
   else if (!s.av.withData) warnings.push(t('comparison.noReadings'))
-  else if (s.av.missing) warnings.push(t('comparison.missingDays', { missing: arNum(s.av.missing), days: arNum(s.av.days) }))
   if (s.silentLines.length) warnings.push(t('comparison.silentLines', { names: s.silentLines.join(', ') }))
   if (r.period_status) warnings.push(t('comparison.incomplete'))
 
@@ -597,52 +597,48 @@ function GenderSplit({ s, labels }) {
   )
 }
 
-// One square per day: filled = readings recorded, hollow = none, dashed = not yet happened.
-function Coverage({ results, s }) {
+// Age groups per side as shares of that side's classified entries, so sides of different sizes compare.
+function AgeSplit({ s }) {
   const { t } = useTranslation()
+  const ids = sidesOf(s).filter((id) => s[id].ageDist?.some((n) => n > 0))
+  const totals = Object.fromEntries(ids.map((id) => [id, s[id].ageDist.reduce((a, n) => a + n, 0)]))
+  const rows = AGE_BUCKET_KEYS.map((key, i) => ({
+    label: t(`analytics.ageBuckets.${key}`),
+    ...Object.fromEntries(ids.flatMap((id) => [[id, Math.round((s[id].ageDist[i] * 1000) / totals[id]) / 10], [`n_${id}`, s[id].ageDist[i]]])),
+  }))
   return (
-    <div className="mt-4 space-y-1.5 border-t border-subtle pt-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted">
-        <span className="font-medium text-body">{t('comparison.dataCoverage')}</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-[2px] bg-muted" />{t('comparison.dayWithReadings')}</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-[2px] border border-line-strong bg-white" />{t('comparison.dayNoReadings')}</span>
-      </div>
-      {sidesOf(s).map((id) => {
-        const r = results[id]
-        const days = s[id].m?.daily ?? []
-        return (
-          <div key={id} className="flex items-center gap-3">
-            <SideBadge id={id} />
-            <div dir="ltr" className="grid min-w-0 flex-1 gap-[2px]" style={{ gridTemplateColumns: `repeat(${Math.max(days.length, 1)}, minmax(0, 1fr))` }}>
-              {days.map((d) => {
-                const future = r.period_status && d.date > r.today_local
-                return (
-                  <span key={d.date} title={`${formatDateShort(d.date)} · ${future ? t('comparison.dayFuture') : d.readings ? t('comparison.dayWithReadings') : t('comparison.dayNoReadings')}`}
-                    className={`h-3 rounded-[2px] ${future ? 'border border-dashed border-line' : d.readings ? '' : 'border border-line-strong bg-white'}`}
-                    style={!future && d.readings ? { background: SIDE_COLOR[id] } : undefined} />
-                )
-              })}
-            </div>
-            <span className="w-24 shrink-0 text-end text-[11px] tabular-nums text-muted">
-              {s[id].m ? t('comparison.coverage', { n: arNum(s[id].av.withData), days: arNum(s[id].av.days) }) : t('comparison.noLinesShort')}
-            </span>
+    <Card title={t('reports.metrics.age_distribution')} subtitle={t('comparison.ageShareNote')}>
+      {ids.length ? (
+        <>
+          <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-body">
+            {ids.map((id) => <span key={id} className="inline-flex items-center gap-1.5"><SideBadge id={id} />{sideName(t, id)}</span>)}
           </div>
-        )
-      })}
-    </div>
+          <div className="h-[260px] w-full" dir="ltr">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barCategoryGap="20%">
+                <CartesianGrid stroke="#EFEBE3" vertical={false} />
+                <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: '#E7E2D8' }} tick={axisTick} height={X_AXIS_H} label={xAxisLabel(t('axis.ageGroup'))} />
+                <YAxis tickLine={false} axisLine={false} tick={axisTick} width={44} tickFormatter={(v) => `${arNum(v)}%`} />
+                <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#FAF8F3' }}
+                  formatter={(v, id, item) => [`${pctFmt(v)} · ${arNum(item.payload[`n_${id}`])}`, sideName(t, id)]} />
+                {ids.map((id) => <Bar key={id} dataKey={id} fill={SIDE_COLOR[id]} radius={[3, 3, 0, 0]} maxBarSize={28} isAnimationActive={false} />)}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </>
+      ) : <p className="py-6 text-center text-sm text-faint">{t('reports.noData')}</p>}
+    </Card>
   )
 }
 
-// Daily People In as lines; a null day is a gap (no readings), never a zero. Ringed dot = each side's busiest day.
+// Daily People In as lines; days without readings plot as 0. Ringed dot = each side's busiest day.
 function DailyTrend({ daily, series, s, xFormat, tipFormat, xLabel }) {
   const { t } = useTranslation()
   const busiestAt = Object.fromEntries(series.map(({ key }) => [key, s[key].m?.daily.findIndex((d) => d.date === s[key].busiest?.date) ?? -1]))
   const dot = (key, color) => function DayDot({ cx, cy, index, payload }) {
     if (payload[key] == null || cy == null) return <g key={index} />
-    if (index === busiestAt[key]) return <circle key={index} cx={cx} cy={cy} r={5.5} fill={color} stroke="#fff" strokeWidth={2} />
-    // A day with readings between two gaps has no segment, so it needs a dot to be seen.
-    const alone = daily[index - 1]?.[key] == null && daily[index + 1]?.[key] == null
-    return alone ? <circle key={index} cx={cx} cy={cy} r={3} fill={color} /> : <g key={index} />
+    if (index === busiestAt[key]) return <circle key={index} cx={cx} cy={cy} r={7} fill={color} stroke="#fff" strokeWidth={2} />
+    return <circle key={index} cx={cx} cy={cy} r={5} fill={color} />  // same size as Analytics' daily chart
   }
   return (
     <div className="h-[300px] w-full sm:h-[340px]" dir="ltr">
@@ -655,7 +651,7 @@ function DailyTrend({ daily, series, s, xFormat, tipFormat, xLabel }) {
             formatter={(v, name) => [v == null ? t('comparison.dayNoReadings') : arNum(v), name]} />
           {series.map((x) => (
             <Line key={x.key} dataKey={x.key} name={x.name} stroke={x.color} strokeWidth={2.5} connectNulls={false}
-              dot={dot(x.key, x.color)} activeDot={{ r: 4, strokeWidth: 0 }} isAnimationActive={false} />
+              dot={dot(x.key, x.color)} activeDot={{ r: 7, strokeWidth: 0 }} isAnimationActive={false} />
           ))}
         </LineChart>
       </ResponsiveContainer>
@@ -678,7 +674,7 @@ export function Results({ results, peakOnly = false }) {
   // A side without lines has no period length; only two measured periods can differ in length.
   const unequal = new Set(ids.filter((id) => s[id].m).map((id) => s[id].av.days)).size > 1
 
-  // Daily: aligned by position (day 1, day 2…) so different ranges line up; gaps = no readings.
+  // Daily: aligned by position (day 1, day 2…) so different ranges line up.
   const dayCount = Math.max(...ids.map((id) => s[id].m?.daily.length ?? 0))
   const daily = Array.from({ length: dayCount }, (_, i) => ({
     i,
@@ -718,7 +714,6 @@ export function Results({ results, peakOnly = false }) {
     [L('busiest_day'), (x) => (x.busiest ? `${formatDateShort(x.busiest.date)} · ${arNum(x.busiest.entries)}` : '–'), <Deltas values={pick(s, (x) => x.busiest?.entries ?? null)} quiet />],
     [t('reports.countingLines'), (x) => arNum(x.lines), null],
     [t('reports.sensorReadings'), (x) => arNum(x.readings), null],
-    [t('comparison.dataCoverage'), (x) => (x.m ? t('comparison.coverage', { n: arNum(x.av.withData), days: arNum(x.av.days) }) : t('comparison.noLinesShort')), null],
     [`${L('exits')} (${t('comparison.secondary')})`, (x) => fmt(x.exits), <Deltas values={pick(s, (x) => x.exits)} quiet />],
   ]
   const busiestDetail = (id) => s[id].busiest && formatDateShort(s[id].busiest.date)
@@ -768,12 +763,9 @@ export function Results({ results, peakOnly = false }) {
               <DailyTrend daily={daily} series={series} s={s} tipFormat={dayTip}
                 xLabel={sameDates ? t('axis.date') : t('axis.dayOfPeriod')}
                 xFormat={(i) => (sameDates && daily[i]?.date_a ? formatDateShort(daily[i].date_a).replace(/[,،]?\s*[\d٠-٩]{4}$/, '') : arNum(i + 1))} />
-              <p className="mt-2 text-[11px] text-muted">
-                {t('comparison.gapsNote')}{!sameDates && ` ${t('comparison.alignedByDay')}`}
-              </p>
+              {!sameDates && <p className="mt-2 text-[11px] text-muted">{t('comparison.alignedByDay')}</p>}
             </>
           ) : <p className="py-8 text-center text-sm text-faint">{t('reports.noData')}</p>}
-          <Coverage results={results} s={s} />
         </Card>
       )}
 
@@ -782,6 +774,7 @@ export function Results({ results, peakOnly = false }) {
         <HourStrip rows={hourly} s={s} labels={labels} perDayNote={unequal} />
         <GenderSplit s={s} labels={labels} />
       </div>
+      <AgeSplit s={s} />
 
       <SectionTitle>{t('comparison.detailedMetrics')}</SectionTitle>
       <div className="overflow-x-auto rounded-2xl border border-line bg-white">

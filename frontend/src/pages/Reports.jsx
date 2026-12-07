@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowDownToLine,
@@ -50,7 +50,7 @@ export const FESTIVAL_EVENTS = [
 // Ids and wording mirror the backend catalog (report_analytics.METRICS); labels live in reports.metrics.<id>.
 export const METRIC_GROUPS = [
   { groupKey: 'metricGroupFootfall',  metrics: ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall', 'weekly_footfall', 'traffic_distribution'] },
-  { groupKey: 'metricDemographics',   metrics: ['male', 'female_unclassified', 'group_arrivals'] }, // age_distribution hidden until validated
+  { groupKey: 'metricDemographics',   metrics: ['male', 'female_unclassified', 'group_arrivals', 'age_distribution'] },
   { groupKey: 'metricGroupSecondary', metrics: ['exits', 'avg_entries_per_active_hour', 'in_vs_out', 'period_comparison'] },
 ]
 export const ALL_METRIC_IDS = METRIC_GROUPS.flatMap((g) => g.metrics)
@@ -370,21 +370,23 @@ function EventDropdown({ value, onChange, savedEvents, onDelete }) {
 }
 
 // In-page confirmation (native <dialog>: backdrop, Escape and focus trap come built in).
-export function ConfirmDialog({ open, title, message, confirmLabel, onConfirm, onCancel, busy }) {
+// danger=false: neutral styling for non-destructive confirmations (e.g. language switch).
+export function ConfirmDialog({ open, title, message, confirmLabel, onConfirm, onCancel, busy, danger = true }) {
   const { t } = useTranslation()
   const ref = useRef(null)
+  const titleId = useId()  // several dialogs can be mounted at once
   useEffect(() => {
     const d = ref.current
     if (open && !d.open) d.showModal()
     if (!open && d.open) d.close()
   }, [open])
   return (
-    <dialog ref={ref} onClose={onCancel} aria-labelledby="confirm-title"
+    <dialog ref={ref} onClose={onCancel} aria-labelledby={titleId}
       className="m-auto w-[min(92vw,420px)] rounded-2xl border border-line bg-white p-0 text-ink shadow-[0_16px_48px_rgba(23,38,60,0.2)] backdrop:bg-ink/40">
       <div className="flex gap-3 p-5">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-700"><AlertCircle size={18} /></span>
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${danger ? 'bg-red-50 text-red-700' : 'bg-subtle text-navy'}`}><AlertCircle size={18} /></span>
         <div className="min-w-0">
-          <h2 id="confirm-title" className="text-base font-semibold text-ink">{title}</h2>
+          <h2 id={titleId} className="text-base font-semibold text-ink">{title}</h2>
           <p className="mt-1 break-words text-sm text-body">{message}</p>
         </div>
       </div>
@@ -394,7 +396,7 @@ export function ConfirmDialog({ open, title, message, confirmLabel, onConfirm, o
           {t('common.cancel')}
         </button>
         <button type="button" onClick={onConfirm} disabled={busy}
-          className="inline-flex items-center gap-1.5 rounded-full bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60">
+          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium text-white disabled:opacity-60 ${danger ? 'bg-red-700 hover:bg-red-800' : 'bg-navy hover:bg-navy-hover'}`}>
           {busy && <Loader2 size={14} className="animate-spin" />}{confirmLabel}
         </button>
       </div>

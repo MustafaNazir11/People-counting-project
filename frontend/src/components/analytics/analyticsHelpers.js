@@ -16,6 +16,8 @@ export const NEUTRAL_FILL = '#C9D3E2'
 // in backend pdf_service.py so a weekday has the same colour on the Analytics page and in the PDF.
 export const DAY_COLORS = ['#6a4ce2', '#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17']
 export const WEEKPART_COLORS = ['#17263C', '#C6A15B'] // weekdays, weekend
+// One colour per AGE_BUCKET_KEYS entry (8): the day palette plus slate.
+export const AGE_COLORS = [...DAY_COLORS, '#5b6475']
 
 // Shared chart axis styling
 export const axisTick = { fill: '#788394', fontSize: 11 }

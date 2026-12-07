@@ -398,6 +398,7 @@ async def get_vs125_readings(
                 SensorLineReading.sensor_id,
                 SensorLineReading.line_id,
                 SensorLineReading.line_name,
+                SensorLineReading.line_uuid,
                 SensorLineReading.individuals_in,
                 SensorLineReading.individuals_out,
                 SensorLineReading.male_in,
@@ -473,6 +474,7 @@ async def get_vs125_readings(
                 "sensor_name": sensor_name,
                 "line_id": row.line_id,
                 "line_name": row.line_name,
+                "line_uuid": row.line_uuid,  # Analytics builds report line_keys from this
                 "individuals_in": row.individuals_in,
                 "individuals_out": row.individuals_out,
                 "male_in": row.male_in,

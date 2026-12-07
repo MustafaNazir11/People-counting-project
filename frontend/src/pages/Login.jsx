@@ -1,6 +1,6 @@
 
 import { useState } from 'react'
-import { Store, Eye, EyeOff } from 'lucide-react'
+import { Eye, EyeOff } from 'lucide-react'
 
 export default function Login({ onLogin, error, loading }) {
   const [email, setEmail] = useState('')
@@ -16,8 +16,8 @@ export default function Login({ onLogin, error, loading }) {
     <main className="flex min-h-dvh items-center justify-center px-4 py-8 sm:py-10">
       <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <div className="mb-6 flex flex-col items-center text-center sm:mb-8">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 text-white">
-            <Store size={27} />
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-white">
+            <img src="/logo.png" alt="" width="40" height="40" />
           </div>
           <h1 className="mt-5 text-2xl font-semibold">People Counting</h1>
           <p className="mt-2 text-sm text-slate-500">

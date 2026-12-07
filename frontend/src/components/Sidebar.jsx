@@ -9,6 +9,7 @@ import {
   FileText,
   GitCompareArrows,
 } from 'lucide-react'
+import LanguageToggle from './LanguageToggle'
 
 export default function Sidebar({ activePage, setActivePage }) {
   const { t } = useTranslation()
@@ -27,8 +28,9 @@ export default function Sidebar({ activePage, setActivePage }) {
     <>
       <aside className="sticky top-0 flex h-screen w-64 shrink-0 flex-col overflow-y-auto border-e border-white/5 bg-navy p-5 text-white">
         <div className="mb-10 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-gold/40 bg-white/5 text-sm font-semibold tracking-wide text-gold">
-            HM
+          {/* White tile: the logo file has a white background. */}
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white">
+            <img src="/logo.png" alt="" width="28" height="28" />
           </div>
           <div>
             <h1 className="font-semibold text-white">{t('common.peopleCounting')}</h1>
@@ -57,7 +59,9 @@ export default function Sidebar({ activePage, setActivePage }) {
           ))}
         </nav>
 
-        <div className="mt-8 rounded-xl border border-white/10 bg-white/5 p-4">
+        <LanguageToggle dark className="mt-6 justify-center" />
+
+        <div className="mt-4 rounded-xl border border-white/10 bg-white/5 p-4">
           <p className="text-sm font-medium">{t('common.storeWorkspace')}</p>
           <p className="mt-1 text-xs leading-5 text-white/55">
             {t('common.monitorSensors')}

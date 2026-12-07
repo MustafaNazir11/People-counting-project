@@ -40,6 +40,8 @@ V = {
     "axis_hour": "Hour of day (Kuwait time)", "axis_visitors": "Visitors", "by_day": "Visitor History Report By Days",
     "by_week": "Visitor History by Weeks", "week_n": "Week {i}", "total_visitors": "Total Visitors",
     "who": "Demographic Report", "male": "Male", "female": "Female",
+    "by_age": "Visitors by Age Group", "age_group": "Age group",
+    "age_labels": ["4–12", "13–18", "19–27", "28–35", "36–45", "46–55", "55+", "Unknown"],
     
     "each_figure": "Each figure = 10% of people in", "walked_in": "Walked in", "walked_out": "Walked out",
     "groups": "group arrivals", "groups_note": "events, not people",

@@ -25,7 +25,8 @@ import HourlyVisitorChart from '../components/analytics/HourlyVisitorChart'
 import RegionAnalytics from '../components/analytics/RegionAnalytics'
 import TrafficDistribution from '../components/analytics/TrafficDistribution'
 
-// shortcut: age charts hidden while the sensor's age classification is unreliable (4–12 bucket); set true after validation.
+// shortcut: zone age chart hidden while the sensor's age classification is unreliable (4–12 bucket); set true after validation.
+// The counting-line age chart is shown (requested).
 const SHOW_AGE_CHARTS = false
 
 function FilterSelect({ label, value, onChange, children, disabled = false }) {
@@ -532,14 +533,8 @@ export default function Analytics({ token }) {
       <section className="space-y-4">
         <p className="eyebrow">{t('analytics.groupDemographics')}</p>
         <GenderDistribution totals={totals} loading={loading} />
-        <div className={`grid items-start gap-4 ${SHOW_AGE_CHARTS ? 'xl:grid-cols-3' : ''}`}>
-          {SHOW_AGE_CHARTS && (
-            <div className="min-w-0 xl:col-span-2">
-              <AgeDistribution ageDist={totals.ageDist} loading={loading} />
-            </div>
-          )}
-          <ChildrenAnalytics loading={loading} totals={totals} />
-        </div>
+        <AgeDistribution ageDist={totals.ageDist} loading={loading} />
+        <ChildrenAnalytics loading={loading} totals={totals} />
       </section>
 
       <section className="space-y-4">

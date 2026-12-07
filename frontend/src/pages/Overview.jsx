@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertCircle, Languages, RefreshCw } from 'lucide-react'
+import { AlertCircle, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../api'
+import LanguageToggle from '../components/LanguageToggle'
 import useSensors from '../hooks/useSensors'
 import useStores from '../hooks/useStores'
 import { dateKeyOf, dateLabel, kuwaitDateKey, timestampOf } from '../components/analytics/analyticsHelpers'
@@ -34,8 +35,7 @@ function sumDays(rows, from, to) {
 const growth = (cur, prev) => (prev ? Math.round(((cur - prev) / prev) * 100) : undefined)
 
 export default function Overview({ token }) {
-  const { t, i18n } = useTranslation()
-  const isArabic = i18n.language === 'ar'
+  const { t } = useTranslation()
   const [readings, setReadings] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -145,13 +145,7 @@ export default function Overview({ token }) {
   const hour = new Date().getHours()
   const greeting = hour < 12 ? t('overview.goodMorning') : hour < 18 ? t('overview.goodAfternoon') : t('overview.goodEvening')
 
-  function toggleLanguage() {
-    const newLang = isArabic ? 'en' : 'ar'
-    i18n.changeLanguage(newLang)
-    localStorage.setItem('language', newLang)
-    document.documentElement.dir = newLang === 'ar' ? 'rtl' : 'ltr'
-    document.documentElement.lang = newLang
-  }
+
 
   function refresh() {
     setRefreshKey((k) => k + 1)
@@ -175,17 +169,7 @@ export default function Overview({ token }) {
                 ? t('analytics.lastUpdated', { time: new Date(stats.updatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) })
                 : t('analytics.noDataYet')}
           </span>
-          <button
-            type="button"
-            onClick={toggleLanguage}
-            className="flex items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-sm font-medium text-body transition hover:bg-sand active:scale-95"
-            aria-label={t('common.switchLanguage')}
-          >
-            <Languages size={16} className="text-muted" aria-hidden="true" />
-            <span className={isArabic ? 'text-faint' : ''}>EN</span>
-            <span className="text-line-strong">/</span>
-            <span className={!isArabic ? 'text-faint' : ''}>AR</span>
-          </button>
+          <LanguageToggle />
           <button type="button" onClick={refresh} disabled={loading} className="btn-primary h-10">
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
             {t('common.refresh')}

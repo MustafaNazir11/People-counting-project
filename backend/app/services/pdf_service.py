@@ -691,6 +691,12 @@ def day_bars(r: dict, m: dict, lang: str, color: str, height: int = 170) -> Mark
 
 
 @lru_cache(maxsize=1)
+def logo_uri() -> str:
+    # Inlined because the PDF page has no network access.
+    return "data:image/png;base64," + base64.b64encode((TEMPLATES / "logo.png").read_bytes()).decode()
+
+
+@lru_cache(maxsize=1)
 def font_css() -> str:
     faces = [("Geist", f"geist-sans-latin-{w}-normal.woff2", w, None) for w in (400, 500, 600, 700)]
     arabic_range = "U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFC"
@@ -710,7 +716,7 @@ _env.globals.update(
     visible_weeks=visible_weeks, visible_days=visible_days, icon=icon, clock=clock, calendar_page=calendar_page, pictogram=pictogram,
     people_illustration=people_illustration, hour_bars=hour_bars, heat_months=heat_months, month_grid=month_grid,
     heat_legend=heat_legend, heat_key=heat_key, zone_color=zone_color, fmt_dur=fmt_dur, short_dt=short_dt, zone_summary=zone_summary,
-    zone_hour_bars=zone_hour_bars, zone_hour_grid=zone_hour_grid, zone_day_bars=zone_day_bars, day_bars=day_bars, donut=donut, distribution_insights=distribution_insights, show_distribution=show_distribution,
+    zone_hour_bars=zone_hour_bars, zone_hour_grid=zone_hour_grid, zone_day_bars=zone_day_bars, day_bars=day_bars, bars=bars, donut=donut, distribution_insights=distribution_insights, show_distribution=show_distribution,
     DAY_NAMES=DAY_NAMES, DAY_COLORS=DAY_COLORS, WEEKPART_COLORS=WEEKPART_COLORS, line_color=line_color, hour12=hour12, hour_range=hour_range,
     day_month=day_month, busiest_date=busiest_date, coverage=coverage, store_text=store_text,
     MALE=MALE_COLOR, FEMALE=FEMALE_COLOR, NAVY=LINE_COLORS[0], BLUE=LINE_COLORS[1], TEAL=LINE_COLORS[3],
@@ -719,7 +725,7 @@ _env.globals.update(
 
 def render_html(report: dict, lang: str) -> str:
     return _env.get_template("visitor_report.html").render(
-        r=report, lang=lang, v=V[lang], sel=set(report["selected_metrics"]), font_css=Markup(font_css()),
+        r=report, lang=lang, v=V[lang], sel=set(report["selected_metrics"]), font_css=Markup(font_css()), logo=logo_uri(),
         period=period_text(report, lang), rng=range_text(report, lang), comparable=lambda m: comparable(report, m),
     )
 

@@ -12,8 +12,6 @@ import {
   CartesianGrid,
   Cell,
   LabelList,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -23,6 +21,7 @@ import { useTranslation } from 'react-i18next'
 import { arNum } from '../../utils/arNum'
 import {
   AGE_BUCKET_KEYS,
+  AGE_COLORS,
   FEMALE_COLOR,
   GENDER_PIE_COLORS,
   MALE_COLOR,
@@ -209,18 +208,16 @@ export function AgeDistribution({ ageDist, loading, title, description, countLab
   const [chartView, setChartView] = useState('bar')
 
   const values = AGE_BUCKET_KEYS.map((_, i) => ageDist[i] ?? 0)
-  const max = Math.max(...values)
   const buckets = AGE_BUCKET_KEYS.map((key, i) => ({
     key,
     label: t(`analytics.ageBuckets.${key}`),
     value: values[i],
-    // One accent per chart: the largest age group leads, the rest stay neutral
-    color: max > 0 && values[i] === max ? PEAK_COLOR : NEUTRAL_FILL,
+    color: AGE_COLORS[i],
   }))
 
   const total = values.reduce((sum, v) => sum + v, 0)
   const hasData = total > 0
-  const pieData = buckets.filter((b) => b.value > 0)
+  const pieData = buckets.map((b) => ({ key: b.key, entries: b.value, percentage: hasData ? (b.value / total) * 100 : 0 }))
   const pct = (v) => `${arNum(((v / total) * 100).toFixed(0))}%`
 
   return (
@@ -249,15 +246,10 @@ export function AgeDistribution({ ageDist, loading, title, description, countLab
         </div>
       ) : chartView === 'pie' ? (
         <div className="grid items-center gap-6 lg:grid-cols-[1fr_280px]">
-          <div className="h-[280px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={pieData} cx="50%" cy="50%" innerRadius={72} outerRadius={108} paddingAngle={1} stroke="#fff" strokeWidth={2} dataKey="value">
-                  {pieData.map((entry) => <Cell key={entry.key} fill={entry.color} />)}
-                </Pie>
-                <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => [`${arNum(v)} (${pct(v)})`, name]} />
-              </PieChart>
-            </ResponsiveContainer>
+          {/* Same donut as the gender chart: labelled slices on leader lines */}
+          <div className="flex min-h-[280px] items-center">
+            <Donut items={pieData} colors={AGE_COLORS} total={total} names={(key) => t(`analytics.ageBuckets.${key}`)}
+              pct={(p) => `(${arNum(p.toFixed(1))}%)`} centerLabel={countLabel} />
           </div>
           <div>
             <div className="mb-2 flex items-center gap-3 border-b border-line pb-2 text-xs font-medium text-muted">

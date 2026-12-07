@@ -22,8 +22,8 @@ export const perDay = (value, daysWithData) => (daysWithData ? Math.round(value 
 // Day i of each side, null for a day without readings or one still in the future.
 export function dayValue(report, m, i) {
   const d = m?.daily?.[i]
-  if (!d || d.readings === 0 || (report.period_status && d.date > report.today_local)) return null
-  return d.entries
+  if (!d || (report.period_status && d.date > report.today_local)) return null
+  return d.readings ? d.entries : 0  // a day without readings plots as 0, not a gap
 }
 
 // A counting line is (sensor_id, line_uuid): two sensors may share a uuid, so pickers key on both.

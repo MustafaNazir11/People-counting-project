@@ -17,6 +17,7 @@
 
   .band { display: flex; justify-content: space-between; align-items: center; background: #0B1F3A; color: #fff; padding: 9px 16px; border-radius: 4px; }
   .band .client { font-size: 14px; font-weight: 700; }
+  .band .logo { width: 28px; height: 28px; padding: 2px; background: #fff; border-radius: 6px; vertical-align: middle; margin-inline-end: 8px; }
   .band .client small { font-size: 11px; font-weight: 400; opacity: .7; }
   .band .period { font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
   .badge { font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; background: #fff; color: #1F5FBF; padding: 2px 7px; border-radius: 3px; }
@@ -161,7 +162,7 @@
 {% set is_month = ' – ' not in period %}
 {% set months = heat_months(r) %}
 {% set has_when = has_data and ('hourly' in bm or 'daily' in bm or 'weekly' in bm or ('traffic_distribution' in bm and show_distribution(r))) %}
-{% set has_who = has_data and ('male' in bm or 'female_unclassified' in bm or 'exits' in bm or 'group_arrivals' in bm) %}
+{% set has_who = has_data and ('male' in bm or 'female_unclassified' in bm or 'exits' in bm or 'group_arrivals' in bm or 'age_dist' in bm) %}
 
 {# ---------- reusable pieces ---------- #}
 {% macro tiles(m, color, compact=false) %}
@@ -252,7 +253,7 @@
   {# ================= Page 1: highlights ================= #}
   {# shortcut: text-only client mark; organizations have no logo field yet, add <img> here once they do. #}
   <div class="band">
-    <span class="client">{{ r.client_name or v.brand }} <small>· {{ r.report_name }}</small></span>
+    <span class="client"><img class="logo" src="{{ logo }}" alt="">{{ r.client_name or v.brand }} <small>· {{ r.report_name }}</small></span>
     <span class="period">{{ period }}{% if r.period_status %}<span class="badge">{{ v[r.period_status] }}</span>{% endif %}</span>
   </div>
   <h1>{{ v.highlights_month if is_month else v.highlights }}</h1>
@@ -351,6 +352,12 @@
   <div class="{{ 'page' if has_when }}" style="{{ '' if has_when else 'margin-top:12px' }}">
     <h2>{{ icon('users', '#0B1F3A', 24) }} {{ v.who }}</h2>
     {{ gender_card(bm) }}
+    {% if 'age_dist' in bm %}
+    <div class="chart-card">
+      <div class="chart-head"><span class="t">{{ icon('users', TEAL, 18) }} {{ v.by_age }}</span></div>
+      {{ bars(bm.age_dist, v.age_labels, TEAL, x_title=v.age_group, y_title=v.axis_visitors) }}
+    </div>
+    {% endif %}
     {% if 'exits' in bm %}
     {% set mx = [bm.entries if 'entries' in bm else 0, bm.exits] | max %}
     <div class="card">

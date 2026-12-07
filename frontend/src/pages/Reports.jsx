@@ -50,7 +50,7 @@ export const FESTIVAL_EVENTS = [
 // Ids and wording mirror the backend catalog (report_analytics.METRICS); labels live in reports.metrics.<id>.
 export const METRIC_GROUPS = [
   { groupKey: 'metricGroupFootfall',  metrics: ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall', 'weekly_footfall', 'traffic_distribution'] },
-  { groupKey: 'metricDemographics',   metrics: ['male', 'female_unclassified', 'group_arrivals', 'age_distribution'] },
+  { groupKey: 'metricDemographics',   metrics: ['male', 'female_unclassified', 'group_arrivals' /* Age hidden: , 'age_distribution' */] },
   { groupKey: 'metricGroupSecondary', metrics: ['exits', 'avg_entries_per_active_hour', 'in_vs_out', 'period_comparison'] },
 ]
 export const ALL_METRIC_IDS = METRIC_GROUPS.flatMap((g) => g.metrics)

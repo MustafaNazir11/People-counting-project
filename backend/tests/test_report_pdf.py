@@ -29,12 +29,12 @@ def _report(metrics, lines=1, prev_readings=0, start=D, end=D, today="2026-12-01
     return rep
 
 
-def test_age_distribution_renders_only_when_selected():
+def test_age_distribution_is_hidden_everywhere():
     rep = _report(list(METRICS))
-    assert "age_distribution" in rep["selected_metrics"]
-    assert rep["lines"][0]["metrics"]["age_dist"] == [1] * 8
-    assert "Visitors by Age Group" in render_html(rep, "en") and "غير معروف" in render_html(rep, "ar")
-    assert "Visitors by Age Group" not in render_html(_report(["entries", "male"]), "en")
+    assert "age_distribution" not in rep["selected_metrics"]
+    assert "age_dist" not in rep["lines"][0]["metrics"]
+    html = render_html(rep, "en")
+    assert "4–12" not in html and "Visitors by Age Group" not in html
 
 
 def test_only_selected_sections_render_and_text_is_escaped():

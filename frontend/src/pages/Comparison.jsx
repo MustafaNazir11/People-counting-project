@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, AlertTriangle, ArrowLeftRight, ChevronDown, GitCompareArrows, Info, Loader2, Pencil, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+// Age hidden: add Bar, BarChart here and AGE_BUCKET_KEYS to the analyticsHelpers import.
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiFetch, apiPost } from '../api'
 import useStores from '../hooks/useStores'
 import useSensors from '../hooks/useSensors'
 import useSavedEvents from '../hooks/useSavedEvents'
 import {
-  AGE_BUCKET_KEYS, ENTRY_COLOR, EXIT_COLOR, FEMALE_COLOR, MALE_COLOR, PEAK_COLOR, X_AXIS_H, axisTick, formatDateShort, tooltipStyle, xAxisLabel,
+  ENTRY_COLOR, EXIT_COLOR, FEMALE_COLOR, MALE_COLOR, PEAK_COLOR, X_AXIS_H, axisTick, formatDateShort, tooltipStyle, xAxisLabel,
 } from '../components/analytics/analyticsHelpers'
 import { arNum } from '../utils/arNum'
 import { addDays, daysInRange, initialPeriodState, kuwaitToday, monthBounds, resolvePeriod } from '../utils/periods'
@@ -26,7 +27,7 @@ const SIDE_COLOR = { a: ENTRY_COLOR, b: PEAK_COLOR, c: EXIT_COLOR, d: MALE_COLOR
 const sidesOf = (obj) => ALL_SIDES.filter((id) => id in obj)
 const sideName = (t, id) => (id === 'a' ? t('comparison.sideA') : id === 'b' ? t('comparison.sideB') : t('comparison.side', { side: id.toUpperCase() }))
 const METRICS = ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall',
-  'male', 'female_unclassified', 'age_distribution', 'exits', 'avg_entries_per_active_hour']
+  'male', 'female_unclassified', /* Age hidden: 'age_distribution', */ 'exits', 'avg_entries_per_active_hour']
 const PERIOD_TYPES = ['day', 'week', 'month', 'quarter', 'year', 'custom']
 
 // scope: who chooses what is counted ('shared' = once for both sides, else each side picks a store/sensor/line).
@@ -597,6 +598,7 @@ function GenderSplit({ s, labels }) {
   )
 }
 
+/* Age hidden. To restore: remove this comment wrapper, then the other "Age hidden" comments in this file.
 // Age groups per side as shares of that side's classified entries, so sides of different sizes compare.
 function AgeSplit({ s }) {
   const { t } = useTranslation()
@@ -630,6 +632,8 @@ function AgeSplit({ s }) {
     </Card>
   )
 }
+
+*/
 
 // Daily People In as lines; days without readings plot as 0. Ringed dot = each side's busiest day.
 function DailyTrend({ daily, series, s, xFormat, tipFormat, xLabel }) {
@@ -774,7 +778,7 @@ export function Results({ results, peakOnly = false }) {
         <HourStrip rows={hourly} s={s} labels={labels} perDayNote={unequal} />
         <GenderSplit s={s} labels={labels} />
       </div>
-      <AgeSplit s={s} />
+      {/* Age hidden: <AgeSplit s={s} /> */}
 
       <SectionTitle>{t('comparison.detailedMetrics')}</SectionTitle>
       <div className="overflow-x-auto rounded-2xl border border-line bg-white">

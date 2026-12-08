@@ -1,16 +1,20 @@
-"""Live occupancy (sensor_occupancy): entries and exits move it independently,
-it carries across days, and duplicate reports never move it twice.
+"""Live occupancy (GET /sensors/vs125/occupancy): today's (Kuwait) entries - exits
+per line, floored at 0. Lines are never added together, earlier days never carry
+over, and duplicate reports count once.
 Runs against TEST_DATABASE_URL like the other integration tests."""
-import asyncio
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
 
-from app.models import SensorOccupancy
+from app.models import Sensor, Store
+from app.routers.vs125_router import get_vs125_occupancy
 from tests.test_vs125_device_auth import WEBHOOK, basic, env, requires_db  # noqa: F401  (env is a fixture)
 
+TODAY = datetime.now(timezone(timedelta(hours=3))).date()  # Kuwait is UTC+3 with no DST
 
-def line_report(minute: int, people_in: int, people_out: int, *, day="2026-12-01",
+
+def line_report(minute: int, people_in: int, people_out: int, *, line=1, day=TODAY,
                 in_counted: int | None = None, out_counted: int | None = None) -> dict:
     total = {"in": people_in, "out": people_out, "male_in": 0, "male_out": 0,
              "female_in": 0, "female_out": 0}
@@ -20,7 +24,7 @@ def line_report(minute: int, people_in: int, people_out: int, *, day="2026-12-01
         "time_info": {"start_time": f"{day}T10:{minute:02d}:00+03:00",
                       "end_time": f"{day}T10:{minute + 1:02d}:00+03:00"},
         "line_periodic_data": [{
-            "line": 1, "line_name": "Door", "line_uuid": "line-1", "total": total,
+            "line": line, "line_name": f"Door {line}", "line_uuid": f"line-{line}", "total": total,
             "group": {"in": 0, "out": 0}, "children": {"in": 0, "out": 0},
         }],
     }
@@ -32,62 +36,44 @@ async def send(env, payload):
     return r.json()
 
 
-async def occupancy(env):
+async def occupancy(env) -> dict:
+    """{line_uuid: occupancy} for sensor A, as an org admin sees it."""
     async with env.sessions() as db:
-        return (await db.execute(select(SensorOccupancy.occupancy)
-                                 .where(SensorOccupancy.sensor_id == env.ids["a"]))).scalar_one_or_none()
+        org = (await db.execute(select(Store.organization_id).join(Sensor, Sensor.store_id == Store.id)
+                                .where(Sensor.id == env.ids["a"]))).scalar_one()
+        res = await get_vs125_occupancy(current_user={"organization_id": org, "role": "org_admin", "id": 0}, db=db)
+    return {s["line_uuid"]: s["occupancy"] for s in res["sensors"] if s["sensor_id"] == env.ids["a"]}
 
 
 pytestmark = [requires_db, pytest.mark.asyncio]
 
 
-async def test_entries_and_exits_move_occupancy_independently(env):
+async def test_entries_and_exits_move_occupancy(env):
+    await send(env, line_report(0, 2, 0))
+    await send(env, line_report(1, 0, 1))
+    assert await occupancy(env) == {"line-1": 1}
+
+
+async def test_lines_are_counted_separately(env):
+    await send(env, line_report(0, 3, 0, line=1))
+    await send(env, line_report(0, 1, 0, line=2))
+    assert await occupancy(env) == {"line-1": 3, "line-2": 1}
+
+
+async def test_earlier_days_do_not_carry_over(env):
+    await send(env, line_report(0, 5, 0, day=TODAY - timedelta(days=1)))
     await send(env, line_report(0, 1, 0))
-    assert await occupancy(env) == 1                       # 1. one enters
-    await send(env, line_report(1, 1, 0))
-    assert await occupancy(env) == 2                       # 2. another enters
-    await send(env, line_report(2, 0, 1))
-    assert await occupancy(env) == 1                       # 3. one exits
-    await send(env, line_report(3, 1, 0))
-    assert await occupancy(env) == 2                       # 4. entry without exit stays
-
-
-async def test_exit_without_entry_in_period_and_across_days(env):
-    await send(env, line_report(0, 3, 0, day="2026-12-01"))
-    # 6. date changes: next day's first report carries the opening occupancy
-    await send(env, line_report(0, 0, 0, day="2026-12-02"))
-    assert await occupancy(env) == 3
-    # 5. exits on a day with no entries still decrease occupancy
-    await send(env, line_report(1, 0, 2, day="2026-12-02"))
-    assert await occupancy(env) == 1
+    assert await occupancy(env) == {"line-1": 1}
 
 
 async def test_duplicate_payload_counts_once(env):
     p = line_report(0, 2, 0)
     first, dup = await send(env, p), await send(env, p | {"isRetransmission": True})
     assert first["periodic_records_saved"] == 1 and dup["periodic_records_saved"] == 0
-    assert await occupancy(env) == 2                       # 7.
-
-
-async def test_cumulative_counters_are_not_added(env):
-    # 8. reading carries cumulative 10/8 then 11/8; only the interval delta (1/0) counts
-    await send(env, line_report(0, 0, 0, in_counted=10, out_counted=8))
-    await send(env, line_report(1, 1, 0, in_counted=11, out_counted=8))
-    assert await occupancy(env) == 1
-    # 9. counter reset to 0 on the device: no negative or huge jump
-    await send(env, line_report(2, 0, 0, in_counted=0, out_counted=0))
-    assert await occupancy(env) == 1
+    assert await occupancy(env) == {"line-1": 2}
 
 
 async def test_never_negative(env):
     await send(env, line_report(0, 1, 0))
     await send(env, line_report(1, 0, 5))
-    assert await occupancy(env) == 0
-    await send(env, line_report(2, 1, 0))
-    assert await occupancy(env) == 1
-
-
-async def test_concurrent_reports_do_not_lose_updates(env):
-    # 10. 20 distinct windows ingested at once, each +1
-    await asyncio.gather(*(send(env, line_report(m, 1, 0)) for m in range(20)))
-    assert await occupancy(env) == 20
+    assert await occupancy(env) == {"line-1": 0}

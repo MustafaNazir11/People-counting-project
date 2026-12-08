@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert, aggregate_order_
 from app.database import AsyncSessionLocal
 from app.models import (
     Sensor, Store, UserStoreAccess, SensorLineReading, Organization,
-    SensorConfiguration, SensorDeviceInfo, SensorRegionReading, SensorOccupancy,
+    SensorConfiguration, SensorDeviceInfo, SensorRegionReading,
 )
 from app.auth.dependencies import get_current_user
 from app.services.vs125_service import (
@@ -24,7 +24,7 @@ from app.services.vs125_service import (
     ingest_region_report
 )
 # Dates are Kuwait calendar days, matching reports.
-from app.services.report_analytics import _utc_bound
+from app.services.report_analytics import REPORT_TIMEZONE, _utc_bound
 
 router = APIRouter(prefix="/sensors/vs125", tags=["VS125"])
 logger = logging.getLogger(__name__)
@@ -349,16 +349,23 @@ async def get_vs125_occupancy(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Live people-inside per accessible sensor, persisted across days."""
+    """People inside per accessible line: today's (Kuwait) entries - exits, floored at 0."""
+    R = SensorLineReading
+    kuwait_day = lambda ts: func.date(func.timezone(REPORT_TIMEZONE, ts))
     query = (
-        select(SensorOccupancy.sensor_id, Sensor.store_id, SensorOccupancy.occupancy, SensorOccupancy.updated_at)
-        .join(Sensor, Sensor.id == SensorOccupancy.sensor_id)
+        select(R.sensor_id, Sensor.store_id, R.line_id, R.line_name, R.line_uuid,
+               func.greatest(0, func.sum(R.individuals_in - R.individuals_out)).label("occupancy"),
+               func.max(R.received_at).label("updated_at"))
+        .join(Sensor, Sensor.id == R.sensor_id)
         .join(Store, Store.id == Sensor.store_id)
         .where(
             Store.organization_id == current_user["organization_id"],
             Store.is_active.is_(True),
             Sensor.is_enabled.is_(True),
+            R.is_correction.is_(False),
+            kuwait_day(func.coalesce(R.period_start_at, R.recorded_at)) == kuwait_day(func.now()),
         )
+        .group_by(R.sensor_id, Sensor.store_id, R.line_id, R.line_name, R.line_uuid)
     )
     if current_user["role"] != "org_admin":
         query = query.join(UserStoreAccess, UserStoreAccess.store_id == Store.id).where(
@@ -366,7 +373,8 @@ async def get_vs125_occupancy(
         )
     rows = (await db.execute(query)).all()
     return {"sensors": [
-        {"sensor_id": r.sensor_id, "store_id": r.store_id, "occupancy": r.occupancy,
+        {"sensor_id": r.sensor_id, "store_id": r.store_id, "line_id": r.line_id,
+         "line_name": r.line_name, "line_uuid": r.line_uuid, "occupancy": r.occupancy,
          "updated_at": r.updated_at.isoformat()}
         for r in rows
     ]}

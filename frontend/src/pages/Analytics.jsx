@@ -135,7 +135,7 @@ export default function Analytics({ token }) {
     return () => controller.abort()
   }, [token, dateRange, refreshKey])
 
-  // Live occupancy is persisted server-side per sensor and carries across days.
+  // Live occupancy is today's (Kuwait) entries - exits per line, computed server-side.
   useEffect(() => {
     const controller = new AbortController()
     apiFetch('/sensors/vs125/occupancy', token, { signal: controller.signal })
@@ -327,13 +327,13 @@ export default function Analytics({ token }) {
   }, [selectedReadings, stores])
 
   const occupancy = useMemo(() => {
-    // Occupancy is stored per sensor, so a selected line shows its sensor's figure (lineKey starts with sensor_id).
-    const lineSensorId = selectedLine === 'all' ? null : selectedLine.split(':')[0]
-    const rows = (liveOccupancy ?? []).filter((r) =>
+    // Occupancy is per line and per Kuwait day; a line with no readings yet today has nobody inside.
+    if (liveOccupancy === null) return { total: null, updatedAt: null }
+    const rows = liveOccupancy.filter((r) =>
       (storeId  === 'all' || String(r.store_id)  === storeId) &&
       (sensorId === 'all' || String(r.sensor_id) === sensorId) &&
-      (lineSensorId === null || String(r.sensor_id) === lineSensorId))
-    if (!rows.length) return { total: null, updatedAt: null }
+      (selectedLine === 'all' || lineKey(r) === selectedLine))
+    if (!rows.length) return { total: 0, updatedAt: null }
     return {
       total: rows.reduce((sum, r) => sum + r.occupancy, 0),
       updatedAt: rows.reduce((latest, r) => (!latest || r.updated_at > latest ? r.updated_at : latest), null),

@@ -52,7 +52,7 @@ async def lifespan(app: FastAPI):
                 "ADD COLUMN IF NOT EXISTS age_dist INTEGER[] NOT NULL DEFAULT ARRAY[0,0,0,0,0,0,0,0]"
             )
         )
-    # The midnight reset is no longer scheduled: occupancy must carry across days.
+    # No midnight job: live occupancy is today's in - out per line (GET /sensors/vs125/occupancy).
     status_task = asyncio.create_task(_schedule_sensor_status_check())
     # Off unless DAILY_AGGREGATION_SCHEDULER_ENABLED=true; runs in the background, and an
     # advisory lock lets only one worker execute each tick.

@@ -16,7 +16,6 @@ from app.models import (
     SensorDeviceInfo,
     SensorIngestCredential,
     SensorLineReading,
-    SensorOccupancy,
     SensorRegionReading,
     Store,
 )
@@ -303,29 +302,9 @@ def _build_readings_insert(
     )
 
 
-async def _insert_readings_and_apply_occupancy(db: AsyncSession, sensor_id: int, statement) -> int:
-    """Insert line readings and move live occupancy by (in - out) of the rows
-    actually inserted, in the caller's transaction. Rows skipped by the
-    idempotency constraint (duplicates, retries) contribute nothing."""
-    inserted = (await db.execute(
-        statement.returning(SensorLineReading.individuals_in, SensorLineReading.individuals_out)
-    )).all()
-    if inserted:
-        delta = sum(r.individuals_in - r.individuals_out for r in inserted)
-        # Atomic read-modify-write under the row lock that ON CONFLICT takes, so
-        # concurrent reports can't lose updates. Floor at 0: exits beyond the
-        # people inside are sensor miscounts, not negative people.
-        upsert = insert(SensorOccupancy).values(
-            sensor_id=sensor_id, occupancy=max(0, delta), updated_at=func.now()
-        )
-        await db.execute(upsert.on_conflict_do_update(
-            index_elements=[SensorOccupancy.sensor_id],
-            set_={
-                "occupancy": func.greatest(0, SensorOccupancy.occupancy + delta),
-                "updated_at": func.now(),
-            },
-        ))
-    return len(inserted)
+async def _insert_readings(db: AsyncSession, statement) -> int:
+    """Insert line readings; returns how many were new (duplicates are skipped)."""
+    return len((await db.execute(statement.returning(SensorLineReading.id))).all())
 
 
 async def ingest_readings(
@@ -341,7 +320,7 @@ async def ingest_readings(
         return 0
 
     try:
-        saved = await _insert_readings_and_apply_occupancy(db, sensor_id, statement)
+        saved = await _insert_readings(db, statement)
         await db.commit()
     except Exception:
         await db.rollback()
@@ -756,7 +735,7 @@ async def ingest_device_report(
         statement = statement.on_conflict_do_nothing(
             constraint="uq_sensor_reading_source_event_line"
         )
-        periodic_saved = await _insert_readings_and_apply_occupancy(db, sensor_id, statement)
+        periodic_saved = await _insert_readings(db, statement)
 
     return {
         "status": "saved",

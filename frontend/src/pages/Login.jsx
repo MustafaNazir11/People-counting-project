@@ -2,7 +2,13 @@
 import { useState } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 
-export default function Login({ onLogin, error, loading }) {
+export default function Login({
+  onLogin,
+  error,
+  loading,
+  subtitle = 'Sign in to your store dashboard',
+  note = 'Authorized store managers and in-charges only.',
+}) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -21,7 +27,7 @@ export default function Login({ onLogin, error, loading }) {
           </div>
           <h1 className="mt-5 text-2xl font-semibold">People Counting</h1>
           <p className="mt-2 text-sm text-slate-500">
-            Sign in to your store dashboard
+            {subtitle}
           </p>
         </div>
 
@@ -84,7 +90,7 @@ export default function Login({ onLogin, error, loading }) {
         </form>
 
         <p className="mt-6 text-center text-xs leading-5 text-slate-500">
-          Authorized store managers and in-charges only.
+          {note}
         </p>
       </section>
     </main>

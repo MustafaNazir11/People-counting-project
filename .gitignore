@@ -2,7 +2,11 @@
 .env
 .env.*
 !.env.example
-
+# Personal ops notes: server IPs, RDS host, SSH key paths
+important commands.md
+important commands.txt
+commands hussain masaji temp.md
+FreeLLMAPI.app/Contents
 # Python
 __pycache__/
 *.pyc
@@ -15,10 +19,13 @@ skills-lock.json
 node_modules/
 dist/
 build/
-
+report-samples/
 # Logs
 *.log
+
+*.md
 backups/
 vs125_router.py.bak
 vs125_router.py.save
 cloudflared.deb
+SECURITY-REVIEW.md

@@ -75,3 +75,10 @@ class SensorCreateRequest(BaseModel):
 
 class SensorStatusRequest(BaseModel):
     is_enabled: bool
+
+class SensorUpdateRequest(BaseModel):
+    # serial_number is not editable: it is the device's ingest username.
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    model: str | None = Field(default=None, max_length=50)
+    firmware_version: str | None = Field(default=None, max_length=100)
+    ip_address: str | None = Field(default=None, max_length=45)

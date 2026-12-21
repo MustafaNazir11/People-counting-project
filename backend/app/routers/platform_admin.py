@@ -1,7 +1,11 @@
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from datetime import datetime, timezone
+import time
+from app.services import daily_aggregation_service as daily_aggregation
 import secrets, hashlib
 from jose import jwt, JWTError
 from app.schemas import *
@@ -762,3 +766,152 @@ async def update_sensor_status(
                 "status": compute_effective_status(sensor.last_seen_at),
             },
         }
+
+@router.get("/organizations/{organization_id}/managers")
+async def list_organization_managers(
+    organization_id: int,
+    admin: dict = Depends(get_current_platform_admin),
+):
+    async with AsyncSessionLocal() as db:
+        if await db.get(Organization, organization_id) is None:
+            raise HTTPException(status_code=404, detail="Organization not found")
+
+        result = await db.execute(
+            select(User)
+            .where(User.organization_id == organization_id)
+            .order_by(User.id)
+        )
+
+        return {
+            "managers": [
+                {
+                    "id": user.id,
+                    "name": user.name,
+                    "email": user.email,
+                    "role": user.role,
+                    "is_active": user.is_active,
+                }
+                for user in result.scalars().all()
+            ],
+        }
+
+
+@router.patch("/sensors/{sensor_id}")
+async def update_sensor(
+    sensor_id: int,
+    data: SensorUpdateRequest,
+    admin: dict = Depends(get_current_platform_admin),
+):
+    async with AsyncSessionLocal() as db:
+        sensor = await db.get(Sensor, sensor_id)
+
+        if sensor is None:
+            raise HTTPException(status_code=404, detail="Sensor not found")
+
+        changes = data.model_dump(exclude_unset=True)
+
+        if "name" in changes and not (changes["name"] or "").strip():
+            raise HTTPException(status_code=422, detail="Sensor name cannot be empty")
+
+        for field, value in changes.items():
+            value = value.strip() if isinstance(value, str) else value
+            setattr(sensor, field, value if field == "name" else (value or None))
+
+        await db.commit()
+        await db.refresh(sensor)
+
+        return {
+            "message": "Sensor updated successfully",
+            "sensor": {
+                "id": sensor.id,
+                "name": sensor.name,
+                "store_id": sensor.store_id,
+                "serial_number": sensor.serial_number,
+                "model": sensor.model,
+                "firmware_version": sensor.firmware_version,
+                "ip_address": sensor.ip_address,
+                "is_enabled": sensor.is_enabled,
+                "status": compute_effective_status(sensor.last_seen_at),
+            },
+        }
+
+
+@router.delete("/sensors/{sensor_id}", status_code=204)
+async def delete_sensor(
+    sensor_id: int,
+    admin: dict = Depends(get_current_platform_admin),
+):
+    async with AsyncSessionLocal() as db:
+        sensor = await db.get(Sensor, sensor_id)
+
+        if sensor is None:
+            raise HTTPException(status_code=404, detail="Sensor not found")
+
+        await db.delete(sensor)
+
+        try:
+            await db.commit()
+        except IntegrityError:
+            # Readings/aggregates reference the sensor without cascade: never wipe footfall history.
+            await db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Sensor has recorded data and cannot be deleted. Disable it instead.",
+            )
+
+
+@router.get("/system-health")
+async def system_health(
+    admin: dict = Depends(get_current_platform_admin),
+):
+    checks = {}
+
+    try:
+        async with AsyncSessionLocal() as db:
+            started = time.perf_counter()
+            await db.execute(text("SELECT 1"))
+            checks["database"] = {
+                "ok": True,
+                "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+            }
+
+            sensors = (
+                await db.execute(select(Sensor.is_enabled, Sensor.last_seen_at))
+            ).all()
+            enabled = [row for row in sensors if row.is_enabled]
+            online = sum(
+                compute_effective_status(row.last_seen_at) == "online"
+                for row in enabled
+            )
+            checks["sensors"] = {
+                "ok": online == len(enabled),
+                "total": len(sensors),
+                "enabled": len(enabled),
+                "online": online,
+                "offline": len(enabled) - online,
+            }
+
+            try:
+                jobs = (
+                    await db.execute(
+                        text(
+                            "SELECT job_name, last_success_at, last_error "
+                            "FROM aggregation_jobs ORDER BY job_name"
+                        )
+                    )
+                ).mappings().all()
+                checks["aggregation_jobs"] = {
+                    "ok": all(job["last_error"] is None for job in jobs),
+                    "scheduler_enabled": daily_aggregation.scheduler_enabled(),
+                    "jobs": [dict(job) for job in jobs],
+                }
+            except SQLAlchemyError as exc:
+                checks["aggregation_jobs"] = {"ok": False, "error": type(exc).__name__}
+    except SQLAlchemyError as exc:
+        checks["database"] = {"ok": False, "error": type(exc).__name__}
+
+    return {
+        "ok": all(check["ok"] for check in checks.values()),
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "checks": checks,
+    }

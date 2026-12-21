@@ -68,12 +68,12 @@ export async function apiSend(method, path, token, body) {
   return response.status === 204 ? null : response.json()
 }
 
-export async function loginManager(email, password) {
+export async function loginManager(email, password, path = '/auth/login') {
   const formData = new URLSearchParams()
   formData.set('username', email)
   formData.set('password', password)
 
-  const response = await fetch(`${API_URL}/auth/login`, {
+  const response = await fetch(`${API_URL}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -91,7 +91,7 @@ export async function loginManager(email, password) {
     )
   }
 
-  if (!data.access_token || !data.user) {
+  if (!data.access_token || !(data.user || data.admin)) {
     throw new Error('The server returned an unexpected login response.')
   }
 

@@ -1,5 +1,4 @@
 from datetime import date, datetime, timedelta, timezone
-import json
 import logging
 import secrets
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -176,11 +175,6 @@ async def vs125_device_webhook(
         data = await request.json()
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Invalid JSON") from exc
-
-    logger.warning(
-        "VS125 incoming payload: %s",
-        json.dumps(data, indent=2)
-    )
 
     if not isinstance(data, dict):
         raise HTTPException(status_code=422, detail="Expected a JSON object")

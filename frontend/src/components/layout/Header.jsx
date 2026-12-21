@@ -33,7 +33,7 @@ export default function Header({ activePage, user, onLogout, onMenu }) {
           </span>
           <div className="hidden text-start sm:block">
             <p className="text-sm font-medium text-ink">{user.name}</p>
-            <p className="text-xs text-muted">{t('common.storeManager')}</p>
+            <p className="text-xs text-muted">{user.designation || t('common.storeManager')}</p>
           </div>
 
           <button

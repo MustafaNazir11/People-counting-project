@@ -3,7 +3,7 @@ import { AlertCircle, AlertTriangle, ArrowLeftRight, ChevronDown, GitCompareArro
 import { useTranslation } from 'react-i18next'
 // Age hidden: add Bar, BarChart here and AGE_BUCKET_KEYS to the analyticsHelpers import.
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { apiFetch, apiPost } from '../api'
+import { apiFetch, apiPost, trackActivity } from '../api'
 import useStores from '../hooks/useStores'
 import useSensors from '../hooks/useSensors'
 import useSavedEvents from '../hooks/useSavedEvents'
@@ -1070,6 +1070,10 @@ export default function Comparison({ token }) {
       return
     }
     const bodies = Object.fromEntries(ids.map((id) => [id, requestBody(resolved[id])]))
+    trackActivity(token, 'comparison_run', {
+      scope: mode.scope,
+      sides: Object.fromEntries(ids.map((id) => [id, { label: sideLabel(id), ...bodies[id] }])),
+    })
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller

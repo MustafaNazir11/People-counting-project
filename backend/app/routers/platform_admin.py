@@ -1,10 +1,13 @@
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from datetime import datetime, timezone
 import time
+from zoneinfo import ZoneInfo
+from app.routers.account import license_status
+from app.services.report_analytics import REPORT_TIMEZONE
 from app.services import daily_aggregation_service as daily_aggregation
 import secrets, hashlib
 from jose import jwt, JWTError
@@ -13,7 +16,9 @@ from app.database import AsyncSessionLocal
 from app.models import *
 from app.routers.sensors import compute_effective_status
 from app.services.vs125_service import generate_ingest_token, hash_ingest_token
+from app.security import check_login_allowed, record_login_failure, record_login_success
 from app.auth.auth import (
+    DUMMY_PASSWORD_HASH,
     SECRET_KEY,
     ALGORITHM,
     verify_password,
@@ -34,9 +39,13 @@ oauth2_scheme = OAuth2PasswordBearer(
 
 @router.post("/login")
 async def platform_admin_login(
+    request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
 ):
     email = form_data.username.strip().lower()
+    # Separate key space from user logins: a store email must not lock out an admin, or vice versa.
+    account = "platform-admin:" + email
+    check_login_allowed(request, account)
 
     async with AsyncSessionLocal() as db:
         result = await db.execute(
@@ -46,20 +55,20 @@ async def platform_admin_login(
         )
         admin = result.scalar_one_or_none()
 
-        if (
-            admin is None
-            or not admin.is_active
-            or not verify_password(
-                form_data.password,
-                admin.password_hash,
-            )
-        ):
+        # Hash even for an unknown email, so response time does not reveal which admins exist.
+        password_ok = verify_password(
+            form_data.password,
+            admin.password_hash if admin else DUMMY_PASSWORD_HASH,
+        )
+        if admin is None or not admin.is_active or not password_ok:
+            record_login_failure(request, account)
             raise HTTPException(
                 status_code=401,
                 detail="Invalid credentials or inactive account",
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
+        record_login_success(account)
         token = create_platform_admin_access_token(admin.id)
 
         return {
@@ -139,6 +148,22 @@ async def list_organizations(
 
         organizations = result.scalars().all()
 
+        async def counts(stmt):
+            return dict((await db.execute(stmt)).all())
+
+        store_counts = await counts(
+            select(Store.organization_id, func.count()).group_by(Store.organization_id)
+        )
+        sensor_counts = await counts(
+            select(Store.organization_id, func.count(Sensor.id))
+            .join(Sensor, Sensor.store_id == Store.id)
+            .group_by(Store.organization_id)
+        )
+        user_counts = await counts(
+            select(User.organization_id, func.count()).group_by(User.organization_id)
+        )
+        today = datetime.now(ZoneInfo(REPORT_TIMEZONE)).date()
+
         return {
             "total": len(organizations),
             "organizations": [
@@ -146,6 +171,14 @@ async def list_organizations(
                     "id": org.id,
                     "name": org.name,
                     "is_active": org.is_active,
+                    "license_start_date": org.license_start_date,
+                    "license_end_date": org.license_end_date,
+                    "license_status": license_status(
+                        org.license_start_date, org.license_end_date, today
+                    )["status"],
+                    "store_count": store_counts.get(org.id, 0),
+                    "sensor_count": sensor_counts.get(org.id, 0),
+                    "user_count": user_counts.get(org.id, 0),
                     "created_at": (
                         org.created_at.isoformat()
                         if org.created_at
@@ -239,6 +272,26 @@ async def update_organization_status(
                 ),
             },
         }
+
+@router.patch("/organizations/{organization_id}/license")
+async def update_organization_license(
+    organization_id: int,
+    data: OrganizationLicenseRequest,
+    admin: dict = Depends(get_current_platform_admin),
+):
+    async with AsyncSessionLocal() as db:
+        organization = await db.get(Organization, organization_id)
+        if organization is None:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        organization.license_start_date = data.license_start_date
+        organization.license_end_date = data.license_end_date
+        await db.commit()
+        return {
+            "id": organization.id,
+            "license_start_date": organization.license_start_date,
+            "license_end_date": organization.license_end_date,
+        }
+
 
 @router.get("/organizations/{organization_id}/stores")
 async def list_organization_stores(
@@ -501,6 +554,7 @@ async def create_organization_manager(
             password_hash=hash_password(data.password),
             organization_id=organization_id,
             role=data.role,
+            designation=(data.designation or "").strip() or None,
             is_active=True,
         )
 
@@ -581,6 +635,27 @@ async def update_manager_status(
                 "is_active": manager.is_active,
             },
         }
+
+
+@router.patch("/managers/{manager_id}/password")
+async def update_manager_password(
+    manager_id: int,
+    data: ManagerPasswordRequest,
+    admin: dict = Depends(get_current_platform_admin),
+):
+    async with AsyncSessionLocal() as db:
+        manager = await db.get(User, manager_id)
+
+        if manager is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Manager not found",
+            )
+
+        manager.password_hash = hash_password(data.password)
+        await db.commit()
+
+        return {"message": "Password updated successfully"}
 
 @router.post("/stores/{store_id}/sensors", status_code=201)
 async def create_sensor(
@@ -789,6 +864,7 @@ async def list_organization_managers(
                     "name": user.name,
                     "email": user.email,
                     "role": user.role,
+                    "designation": user.designation,
                     "is_active": user.is_active,
                 }
                 for user in result.scalars().all()

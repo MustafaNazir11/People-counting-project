@@ -24,7 +24,7 @@ import {
   YAxis,
 } from 'recharts'
 import { useTranslation } from 'react-i18next'
-import { apiFetch, apiPost } from '../api'
+import { apiFetch, apiPost, trackActivity } from '../api'
 import useSavedEvents from '../hooks/useSavedEvents'
 import { arNum } from '../utils/arNum'
 import useStores from '../hooks/useStores'
@@ -1088,6 +1088,7 @@ export default function Reports({ token, initialEvent = null }) {
     const controller = new AbortController()
     abortRef.current = controller
 
+    trackActivity(token, 'report_generate', body)
     setReportLoading(true)
     setReportResult(null)
     try {

@@ -8,6 +8,7 @@ import asyncio
 import base64
 import itertools
 import math
+import os
 import sys
 from datetime import date, datetime, timedelta
 from functools import lru_cache
@@ -764,6 +765,21 @@ async def render_pdf(report: dict, lang: str) -> bytes:
             finally:
                 await browser.close()
 
+    # Each render is a full Chromium: cap how many run at once so a burst of exports
+    # cannot exhaust the server. A request that waits too long fails (the router answers 503).
+    await asyncio.wait_for(_PDF_SLOTS.acquire(), timeout=PDF_QUEUE_TIMEOUT_S)
+    try:
+        return await _run(render)
+    finally:
+        _PDF_SLOTS.release()
+
+
+# shortcut: per worker process; total = workers x slots.
+_PDF_SLOTS = asyncio.Semaphore(int(os.getenv("PDF_MAX_CONCURRENT_RENDERS", "2")))
+PDF_QUEUE_TIMEOUT_S = 30
+
+
+async def _run(render) -> bytes:
     if sys.platform == "win32":
         # uvicorn --reload on Windows runs a SelectorEventLoop, which cannot spawn Chromium;
         # render on a worker thread with its own Proactor loop instead.

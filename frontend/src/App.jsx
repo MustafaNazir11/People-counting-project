@@ -9,6 +9,7 @@ import Sensors from './pages/Sensors'
 import Reports from './pages/Reports'
 import Comparison from './pages/Comparison'
 import Events from './pages/Events'
+import Profile from './pages/Profile'
 
 
 function readStoredUser() {
@@ -96,6 +97,8 @@ export default function App() {
         <Comparison token={auth.token} />
       ) : activePage === 'Events' ? (
         <Events token={auth.token} onOpenReport={(ev) => { setReportEvent(ev); setActivePage('Reports') }} />
+      ) : activePage === 'Profile' ? (
+        <Profile token={auth.token} />
       ) : activePage === 'Reports' ? (
         <Reports token={auth.token} initialEvent={reportEvent} />
       ) : (

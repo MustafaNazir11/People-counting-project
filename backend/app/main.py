@@ -12,8 +12,9 @@ from app import models
 from app.auth.dependencies import get_current_user
 from app.database import Base, engine
 from app.routers import auth, sensors, stores, platform_admin
-from app.routers import vs125_router, reports
+from app.routers import vs125_router, reports, account
 from app.routers.sensors import mark_stale_sensors_offline
+from app.security import SecurityMiddleware
 from app.services import daily_aggregation_service as daily_aggregation
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,16 @@ async def lifespan(app: FastAPI):
                 "ADD COLUMN IF NOT EXISTS age_dist INTEGER[] NOT NULL DEFAULT ARRAY[0,0,0,0,0,0,0,0]"
             )
         )
+        await conn.execute(
+            text(
+                "ALTER TABLE organizations "
+                "ADD COLUMN IF NOT EXISTS license_start_date DATE, "
+                "ADD COLUMN IF NOT EXISTS license_end_date DATE"
+            )
+        )
+        await conn.execute(
+            text("ALTER TABLE users ADD COLUMN IF NOT EXISTS designation VARCHAR(120)")
+        )
     # No midnight job: live occupancy is today's in - out per line (GET /sensors/vs125/occupancy).
     status_task = asyncio.create_task(_schedule_sensor_status_check())
     # Off unless DAILY_AGGREGATION_SCHEDULER_ENABLED=true; runs in the background, and an
@@ -81,6 +92,8 @@ def configured_cors_origins() -> list[str]:
 
 
 app = FastAPI(title="Backend API", lifespan=lifespan)
+# Added before CORS so CORS wraps it: browsers can read its 429/413 replies.
+app.add_middleware(SecurityMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=configured_cors_origins(),
@@ -96,6 +109,7 @@ app.include_router(sensors.router, prefix="/sensors", tags=["sensors"])
 app.include_router(vs125_router.router)
 app.include_router(platform_admin.router)
 app.include_router(reports.router)
+app.include_router(account.router)
 
 
 @app.get("/protected")

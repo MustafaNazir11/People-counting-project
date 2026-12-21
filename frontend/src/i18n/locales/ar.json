@@ -43,7 +43,8 @@
     "snapshot": "لقطة",
     "endDateError": "يجب أن يكون تاريخ الانتهاء في نفس تاريخ البداية أو بعده.",
     "comparison": "المقارنة",
-    "events": "الفعاليات"
+    "events": "الفعاليات",
+    "profile": "الملف الشخصي"
   },
   "analytics": {
     "busiestDow": "أكثر الأيام ازدحامًا",
@@ -562,5 +563,49 @@
     "zone": "المنطقة",
     "lineCrossings": "عبور الخطوط",
     "avgPerHour": "متوسط {{unit}} في الساعة"
+  },
+  "profile": {
+    "name": "الاسم",
+    "designation": "المسمى الوظيفي",
+    "email": "البريد الإلكتروني",
+    "organization": "المؤسسة",
+    "orgAdmin": "مسؤول المؤسسة",
+    "access": "الصلاحيات",
+    "allStoresAccess": "جميع متاجر المؤسسة",
+    "noStores": "لا توجد متاجر مخصصة",
+    "canViewLogs": "يمكنه عرض سجلات نشاط المؤسسة",
+    "licenseDuration": "مدة الترخيص",
+    "noLicense": "لم يتم تحديد فترة ترخيص لهذه المؤسسة.",
+    "elapsed": "تم استخدام {{percent}}% من فترة الترخيص",
+    "license": {
+      "active": "نشط",
+      "expiring_soon": "ينتهي قريبًا",
+      "expired": "منتهي"
+    },
+    "roles": {
+      "org_admin": "مسؤول المؤسسة",
+      "store_user": "مستخدم المتجر"
+    },
+    "activityLogs": "سجلات النشاط",
+    "activityLogsHint": "عمليات تسجيل الدخول والمقارنات والتقارير لجميع مستخدمي مؤسستك.",
+    "noLogs": "لا يوجد نشاط مسجل بعد.",
+    "time": "الوقت",
+    "user": "المستخدم",
+    "action": "الإجراء",
+    "details": "التفاصيل",
+    "deletedUser": "مستخدم محذوف",
+    "newer": "الأحدث",
+    "older": "الأقدم",
+    "lines": "{{n}} خطوط",
+    "zones": "{{n}} مناطق",
+    "metrics": "المقاييس: {{list}}",
+    "sentTo": "أُرسل إلى {{list}}",
+    "actions": {
+      "login": "تسجيل الدخول",
+      "comparison_run": "تشغيل مقارنة",
+      "report_generate": "إنشاء تقرير",
+      "report_export": "تنزيل تقرير",
+      "report_email": "إرسال تقرير بالبريد"
+    }
   }
 }

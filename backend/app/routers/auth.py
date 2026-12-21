@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -8,6 +8,7 @@ from app.models import User, Organization
 from app.schemas import RegisterRequest
 from app.auth.auth import hash_password
 from app.auth.dependencies import get_current_user
+from app.routers.account import log_activity
 
 router = APIRouter(
     prefix="/auth",
@@ -66,16 +67,21 @@ async def register(
 
 from app.schemas import LoginRequest
 from app.auth.auth import (
+    DUMMY_PASSWORD_HASH,
     verify_password,
     create_access_token
 )
+from app.security import check_login_allowed, record_login_failure, record_login_success
 
 
 @router.post("/login")
 async def login(
+    request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db)
 ):
+    account = form_data.username.strip().lower()
+    check_login_allowed(request, account)
 
     result = await db.execute(
         select(User).where(
@@ -85,16 +91,12 @@ async def login(
 
     user = result.scalar_one_or_none()
 
-    if not user:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid email or password"
-        )
-
+    # Hash even for an unknown email, so response time does not reveal which accounts exist.
     if not verify_password(
         form_data.password,
-        user.password_hash
-    ):
+        user.password_hash if user else DUMMY_PASSWORD_HASH
+    ) or not user:
+        record_login_failure(request, account)
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password"
@@ -114,6 +116,9 @@ async def login(
             detail="Organization access is disabled",
         )
 
+    record_login_success(account)
+    await log_activity(db, {"id": user.id, "organization_id": user.organization_id}, "login")
+
     token = create_access_token(
         user.id,
         user.role
@@ -126,6 +131,7 @@ async def login(
             "id": user.id,
             "name": user.name,
             "email": user.email,
-            "role": user.role
+            "role": user.role,
+            "designation": user.designation,
         }
     }

@@ -3,19 +3,21 @@ import io
 import logging
 import smtplib
 from calendar import monthrange
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+import os
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.database import AsyncSessionLocal
-from app.models import Organization, ReportEvent, User
+from app.models import ActivityLog, Organization, ReportEvent, User
+from app.routers.account import log_activity
 from app.services import email_service, pdf_service
 from app.services.report_analytics import (
     AGE_BUCKETS,
@@ -38,6 +40,8 @@ logger = logging.getLogger(__name__)
 MetricId = Literal[tuple(METRICS)]  # type: ignore[valid-type]
 MAX_DAYS = 366
 MAX_RECIPIENTS = 10
+# Stops an account (or a stolen one) from using the company mailbox to spam outsiders.
+MAX_EMAILS_PER_USER_PER_DAY = int(os.getenv("REPORT_EMAILS_PER_USER_PER_DAY", "20"))
 
 
 async def get_db():
@@ -240,6 +244,8 @@ async def export_csv(
     db: AsyncSession = Depends(get_db),
 ):
     report = await _report(req, current_user, db)
+    if not isinstance(req, EmailReportRequest):  # the email endpoint logs its own entry
+        await log_activity(db, current_user, "report_export", {"format": "csv", **req.model_dump(mode="json")})
     buf = io.StringIO()
     w = csv.writer(buf)
     row = lambda *cells: w.writerow([_cell(c) for c in cells])
@@ -353,11 +359,22 @@ async def export_pdf(
         # A handled error keeps CORS headers, so the browser shows this message instead of "Failed to fetch".
         logger.exception("PDF rendering failed")
         raise HTTPException(status_code=503, detail="PDF rendering is unavailable. Please try again or export CSV.") from exc
+    if not isinstance(req, EmailReportRequest):  # the email endpoint logs its own entry
+        await log_activity(db, current_user, "report_export", {"format": "pdf", **req.model_dump(mode="json")})
     return Response(
         content=pdf,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{_filename(req, "pdf")}"'},
     )
+
+
+async def _emails_sent_last_day(db: AsyncSession, user: dict) -> int:
+    # Counted from the audit log, so the limit survives restarts and holds across workers.
+    return await db.scalar(select(func.count()).select_from(ActivityLog).where(
+        ActivityLog.user_id == user["id"],
+        ActivityLog.action == "report_email",
+        ActivityLog.created_at >= datetime.now(timezone.utc) - timedelta(days=1),
+    ))
 
 
 class EmailReportRequest(ReportRequest):
@@ -375,6 +392,11 @@ async def email_report(
         email_service.smtp_config()  # fail fast, before the report is rendered
     except email_service.EmailNotConfigured:
         raise HTTPException(status_code=503, detail="Email is not set up on the server (SMTP settings are missing).")
+    if await _emails_sent_last_day(db, current_user) >= MAX_EMAILS_PER_USER_PER_DAY:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Daily email limit reached ({MAX_EMAILS_PER_USER_PER_DAY} per 24 hours). Download the report instead.",
+        )
     # The same file the download buttons produce.
     export = export_pdf if req.attachment == "pdf" else export_csv
     file = await export(req, current_user, db)
@@ -390,4 +412,5 @@ async def email_report(
     except (smtplib.SMTPException, OSError) as exc:
         logger.exception("Report email failed")
         raise HTTPException(status_code=502, detail="The email could not be sent. Please try again later.") from exc
+    await log_activity(db, current_user, "report_email", req.model_dump(mode="json"))
     return {"sent_to": recipients}

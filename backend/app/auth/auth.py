@@ -9,6 +9,8 @@ from pwdlib import PasswordHash
 from dotenv import load_dotenv
 
 password_hash = PasswordHash.recommended()
+# Verified against when a login email is unknown, so both paths take the same time.
+DUMMY_PASSWORD_HASH = password_hash.hash("timing-equaliser-not-a-real-password")
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 

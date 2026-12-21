@@ -1,4 +1,6 @@
-from pydantic import BaseModel, EmailStr, Field
+from datetime import date
+
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
 
 class RegisterRequest(BaseModel):
@@ -23,6 +25,17 @@ class OrganizationCreateRequest(BaseModel):
 
 class OrganizationStatusRequest(BaseModel):
     is_active: bool
+
+
+class OrganizationLicenseRequest(BaseModel):
+    license_start_date: date
+    license_end_date: date
+
+    @model_validator(mode="after")
+    def _order(self):
+        if self.license_end_date < self.license_start_date:
+            raise ValueError("License end date must be on or after the start date")
+        return self
 
 
 
@@ -57,11 +70,16 @@ class ManagerCreateRequest(BaseModel):
         max_length=128,
     )
     role: str = "store_user"
+    designation: str | None = Field(default=None, max_length=120)
     store_ids: list[int] = []
 
 
 class ManagerStatusRequest(BaseModel):
     is_active: bool
+
+
+class ManagerPasswordRequest(BaseModel):
+    password: str = Field(min_length=8, max_length=128)
 
 
 class SensorCreateRequest(BaseModel):

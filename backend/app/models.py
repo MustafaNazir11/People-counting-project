@@ -85,6 +85,9 @@ class Organization(Base):
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
     )
+    # Both null = no license configured.
+    license_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    license_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 class User(Base):
@@ -107,6 +110,9 @@ class User(Base):
     )
     role: Mapped[str] = mapped_column(
         String(50), default="store_user"
+    )
+    designation: Mapped[str | None] = mapped_column(
+        String(120), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now
@@ -448,4 +454,26 @@ class ReportEvent(Base):
     __table_args__ = (
         UniqueConstraint("organization_id", "name", name="uq_report_event_org_name"),
         CheckConstraint("end_date >= start_date", name="ck_report_event_dates"),
+    )
+
+
+class ActivityLog(Base):
+    """Audit trail of user actions (logins, comparisons, reports), visible to org admins."""
+    __tablename__ = "activity_logs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    organization_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    action: Mapped[str] = mapped_column(String(50), nullable=False)
+    details: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("ix_activity_logs_org_created", "organization_id", "created_at"),
     )

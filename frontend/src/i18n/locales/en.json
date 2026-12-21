@@ -43,7 +43,8 @@
     "snapshot": "Snapshot",
     "endDateError": "The end date must be on or after the start date.",
     "comparison": "Comparison",
-    "events": "Events"
+    "events": "Events",
+    "profile": "Profile"
   },
   "analytics": {
     "busiestDow": "Busiest day",
@@ -562,5 +563,49 @@
     "zone": "Zone",
     "lineCrossings": "Line crossings",
     "avgPerHour": "Avg {{unit}} per hour"
+  },
+  "profile": {
+    "name": "Name",
+    "designation": "Designation",
+    "email": "Email address",
+    "organization": "Organization",
+    "orgAdmin": "Organization admin",
+    "access": "Access",
+    "allStoresAccess": "All stores in the organization",
+    "noStores": "No stores assigned",
+    "canViewLogs": "Can view the organization's activity logs",
+    "licenseDuration": "License duration",
+    "noLicense": "No license period has been set for this organization.",
+    "elapsed": "{{percent}}% of the license period used",
+    "license": {
+      "active": "Active",
+      "expiring_soon": "Expiring soon",
+      "expired": "Expired"
+    },
+    "roles": {
+      "org_admin": "Organization admin",
+      "store_user": "Store user"
+    },
+    "activityLogs": "Activity logs",
+    "activityLogsHint": "Sign-ins, comparisons and reports by everyone in your organization.",
+    "noLogs": "No activity recorded yet.",
+    "time": "Time",
+    "user": "User",
+    "action": "Action",
+    "details": "Details",
+    "deletedUser": "Deleted user",
+    "newer": "Newer",
+    "older": "Older",
+    "lines": "{{n}} lines",
+    "zones": "{{n}} zones",
+    "metrics": "Metrics: {{list}}",
+    "sentTo": "Sent to {{list}}",
+    "actions": {
+      "login": "Signed in",
+      "comparison_run": "Ran comparison",
+      "report_generate": "Generated report",
+      "report_export": "Downloaded report",
+      "report_email": "Emailed report"
+    }
   }
 }

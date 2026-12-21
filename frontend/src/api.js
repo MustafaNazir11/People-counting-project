@@ -68,6 +68,11 @@ export async function apiSend(method, path, token, body) {
   return response.status === 204 ? null : response.json()
 }
 
+// Audit-log a UI action for org admins; never blocks or breaks the action itself.
+export function trackActivity(token, action, details) {
+  apiSend('POST', '/account/activity', token, { action, details }).catch(() => {})
+}
+
 export async function loginManager(email, password, path = '/auth/login') {
   const formData = new URLSearchParams()
   formData.set('username', email)

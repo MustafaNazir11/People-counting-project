@@ -69,6 +69,25 @@
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/* Platform admin console: cool neutral palette, scoped so tenant pages keep the warm theme. */
+.admin-theme {
+  --color-navy: #17263D;
+  --color-navy-hover: #243650;
+  --color-gold: #C9A44C;
+  --color-gold-soft: #FAF5E8;
+  --color-gold-line: #EADBB4;
+  --color-ink: #17263D;
+  --color-body: #374151;
+  --color-muted: #6B7280;
+  --color-faint: #9CA3AF;
+  --color-canvas: #F7F8FA;
+  --color-ivory: #FFFFFF;
+  --color-subtle: #F9FAFB;
+  --color-sand: #F3F4F6;
+  --color-line: #E5E7EB;
+  --color-line-strong: #D1D5DB;
+}
+
 * {
   box-sizing: border-box;
 }

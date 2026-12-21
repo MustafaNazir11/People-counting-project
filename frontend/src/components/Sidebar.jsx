@@ -8,6 +8,7 @@ import {
   ChartNoAxesCombined,
   FileText,
   GitCompareArrows,
+  UserRound,
 } from 'lucide-react'
 import LanguageToggle from './LanguageToggle'
 
@@ -22,6 +23,7 @@ export default function Sidebar({ activePage, setActivePage }) {
     { label: 'Sensors',        labelKey: 'common.sensors',       icon: Camera },
     { label: 'Reports',        labelKey: 'common.reports',       icon: FileText },
     { label: 'Events',         labelKey: 'common.events',        icon: CalendarDays },
+    { label: 'Profile',        labelKey: 'common.profile',       icon: UserRound },
   ]
 
   return (

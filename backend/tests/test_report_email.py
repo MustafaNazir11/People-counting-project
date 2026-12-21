@@ -68,10 +68,18 @@ def test_endpoint_sends_export_and_dedupes(monkeypatch):
 
     monkeypatch.setattr(reports, "export_csv", fake_export)
     monkeypatch.setattr(email_service, "send_report", fake_send)
+    monkeypatch.setattr(reports, "_emails_sent_last_day", lambda db, user: _async(0))
+    logged = []
+
+    async def fake_log(db, user, action, details=None):
+        logged.append((action, details["recipients"]))
+
+    monkeypatch.setattr(reports, "log_activity", fake_log)
     req = reports.EmailReportRequest(**BASE, report_name="Diwali", attachment="csv",
                                      recipients=["A@x.com", "a@x.com", "b@x.com"])
     out = asyncio.run(reports.email_report(req, {}, None))
     assert out == {"sent_to": ["a@x.com", "b@x.com"]}
+    assert logged == [("report_email", ["A@x.com", "a@x.com", "b@x.com"])]
     recipients, subject, _body, data, filename, mime = sent["args"]
     assert subject == "Diwali"  # the report name carries the dates; subject does not repeat them
     assert (data, mime, filename.endswith(".csv")) == (b"a,b", "text/csv", True)
@@ -84,3 +92,23 @@ def test_endpoint_503_without_settings(monkeypatch):
     with pytest.raises(HTTPException) as e:
         asyncio.run(reports.email_report(req, {}, None))
     assert e.value.status_code == 503
+
+
+async def _async(value):
+    return value
+
+
+def test_endpoint_429_after_daily_email_limit(monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.x.com")
+    monkeypatch.setenv("SMTP_FROM", "reports@x.com")
+    monkeypatch.setattr(reports, "_emails_sent_last_day",
+                        lambda db, user: _async(reports.MAX_EMAILS_PER_USER_PER_DAY))
+
+    async def must_not_send(*args):
+        raise AssertionError("email sent over the limit")
+
+    monkeypatch.setattr(email_service, "send_report", must_not_send)
+    req = reports.EmailReportRequest(**BASE, recipients=["a@x.com"])
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(reports.email_report(req, {"id": 1}, None))
+    assert e.value.status_code == 429

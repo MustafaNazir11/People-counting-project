@@ -5,7 +5,6 @@ TEST_DATABASE_URL must name a database ending in "_test" (its tables are dropped
 """
 import asyncio
 import os
-import re
 from pathlib import Path
 
 import pytest
@@ -16,7 +15,6 @@ from sqlalchemy import make_url, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.database import Base
-from app.main import STORE_COUNTRY_MIGRATION
 from app.models import ActivityLog, Organization, Store, User, UserStoreAccess
 from app.routers import account, platform_admin, stores as stores_router
 from app.schemas import ManagerCreateRequest, ManagerStoresRequest, StoreCreateRequest, StoreUpdateRequest
@@ -50,15 +48,8 @@ def test_store_user_cannot_open_the_directory():
     assert exc.value.status_code == 403
 
 
-def test_startup_migration_matches_numbered_sql_file():
-    """Every startup statement appears in 0018, in the same order, and 0018 has no others."""
-    positions = [MIGRATION_SQL.index(statement + ";") for statement in STORE_COUNTRY_MIGRATION]
-    assert positions == sorted(positions)
-    body = re.sub(r"--[^\n]*", "", MIGRATION_SQL)
-    file_statements = [s.strip() for s in re.split(r";\s*\n", body)]  # each statement ends its line
-    assert [s for s in file_statements if s and s not in ("BEGIN", "COMMIT")] == list(STORE_COUNTRY_MIGRATION)
-    backfill = MIGRATION_SQL.index("UPDATE stores SET country_code = 'KW'")
-    assert backfill < MIGRATION_SQL.index("SET NOT NULL")
+def test_migration_backfills_before_enforcing_not_null():
+    assert MIGRATION_SQL.index("UPDATE stores SET country_code = 'KW'") < MIGRATION_SQL.index("SET NOT NULL")
 
 
 # --- real database ---
@@ -251,9 +242,14 @@ INSERT INTO user_store_access VALUES (10, 1), (10, 2), (11, 3);
 """
 
 
+async def _raw_connection():
+    import asyncpg
+    return await asyncpg.connect(make_url(TEST_DATABASE_URL).set(drivername="postgresql").render_as_string(False))
+
+
 async def _migrated_schema(schema, apply):
     import asyncpg
-    conn = await asyncpg.connect(make_url(TEST_DATABASE_URL).set(drivername="postgresql").render_as_string(False))
+    conn = await _raw_connection()
     try:
         await conn.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema}; SET search_path TO {schema}")
         await conn.execute(LEGACY_SCHEMA)
@@ -279,18 +275,11 @@ async def _migrated_schema(schema, apply):
 
 @integration
 @pytest.mark.asyncio
-async def test_migration_file_and_startup_backfill_kw_then_enforce_constraints():
+async def test_migration_file_backfills_kw_then_enforces_constraints():
     async def run_file(conn):
         await conn.execute(MIGRATION_SQL)
 
-    async def run_startup(conn):
-        async with conn.transaction():
-            for statement in STORE_COUNTRY_MIGRATION:
-                await conn.execute(statement)
-
     from_file = await _migrated_schema("mig0018_file", run_file)
-    from_startup = await _migrated_schema("mig0018_startup", run_startup)
-    assert from_file == from_startup
     assert from_file["stores"] == [(1, "KW"), (2, "KW"), (3, "KW")]
     assert from_file["access"] == [(10, 1), (10, 2), (11, 3)]  # store access untouched
     assert from_file["nullable"] == "NO"
@@ -299,10 +288,12 @@ async def test_migration_file_and_startup_backfill_kw_then_enforce_constraints()
 
 @integration
 @pytest.mark.asyncio
-async def test_startup_migration_is_a_no_op_on_a_fresh_create_all_schema(seeded):
+async def test_migration_file_is_a_no_op_on_a_fresh_create_all_schema(seeded):
     sessions, ids = seeded
+    conn = await _raw_connection()
+    try:
+        await conn.execute(MIGRATION_SQL)
+    finally:
+        await conn.close()
     async with sessions() as s:
-        for statement in STORE_COUNTRY_MIGRATION:
-            await s.execute(text(statement))
-        await s.commit()
         assert (await s.get(Store, ids["A3"])).country_code == "IN"  # backfill touched only NULLs

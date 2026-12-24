@@ -155,7 +155,7 @@ class Store(Base):
         server_default="true",
     )
 
-    # Kept identical to migrations/0018_store_country.sql and STORE_COUNTRY_MIGRATION in main.py.
+    # Kept identical to migrations/0018_store_country.sql (existing databases must run it).
     __table_args__ = (
         CheckConstraint("country_code ~ '^[A-Z]{2}$'", name="ck_stores_country_code"),
         Index("ix_stores_org_country", "organization_id", "country_code"),

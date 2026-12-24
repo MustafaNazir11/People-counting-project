@@ -19,20 +19,6 @@ from app.services import daily_aggregation_service as daily_aggregation
 
 logger = logging.getLogger(__name__)
 
-# Same statements, in the same order, as migrations/0018_store_country.sql (a test keeps them identical).
-# Backfill runs before NOT NULL, all inside the startup transaction.
-STORE_COUNTRY_MIGRATION = (
-    "ALTER TABLE stores ADD COLUMN IF NOT EXISTS country_code CHAR(2)",
-    "UPDATE stores SET country_code = 'KW' WHERE country_code IS NULL",
-    "ALTER TABLE stores ALTER COLUMN country_code SET NOT NULL",
-    "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'stores'::regclass "
-    "AND conname = 'ck_stores_country_code') THEN ALTER TABLE stores ADD CONSTRAINT ck_stores_country_code "
-    "CHECK (country_code ~ '^[A-Z]{2}$'); END IF; END $$",
-    "CREATE INDEX IF NOT EXISTS ix_stores_org_country ON stores (organization_id, country_code)",
-    "CREATE INDEX IF NOT EXISTS ix_user_store_access_store_id ON user_store_access (store_id)",
-)
-
-
 async def _schedule_sensor_status_check():
     """Periodically mark sensors offline when they stop reporting."""
     import asyncio
@@ -76,8 +62,6 @@ async def lifespan(app: FastAPI):
         await conn.execute(
             text("ALTER TABLE users ADD COLUMN IF NOT EXISTS designation VARCHAR(120)")
         )
-        for statement in STORE_COUNTRY_MIGRATION:
-            await conn.execute(text(statement))
     # No midnight job: live occupancy is today's in - out per line (GET /sensors/vs125/occupancy).
     status_task = asyncio.create_task(_schedule_sensor_status_check())
     # Off unless DAILY_AGGREGATION_SCHEDULER_ENABLED=true; runs in the background, and an

@@ -6,8 +6,7 @@
 --   Kuwait) BEFORE NOT NULL is enforced; correct them in Platform Admin > Stores > Edit store.
 -- * ix_user_store_access_store_id: the primary key (user_id, store_id) cannot serve
 --   "users of a store" lookups.
--- * The app applies the same statements on startup (STORE_COUNTRY_MIGRATION in app/main.py,
---   kept identical by tests/test_store_hierarchy.py); this file is for running them explicitly.
+-- * The app does NOT apply this on startup: run it on every existing database before deploying.
 --   Idempotent: safe to run twice. No existing user or store access row is modified.
 --
 -- Rollback: DROP INDEX IF EXISTS ix_user_store_access_store_id;

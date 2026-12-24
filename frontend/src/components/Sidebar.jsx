@@ -9,10 +9,11 @@ import {
   FileText,
   GitCompareArrows,
   UserRound,
+  UsersRound,
 } from 'lucide-react'
 import LanguageToggle from './LanguageToggle'
 
-export default function Sidebar({ activePage, setActivePage }) {
+export default function Sidebar({ activePage, setActivePage, role }) {
   const { t } = useTranslation()
 
   const navigation = [
@@ -23,6 +24,8 @@ export default function Sidebar({ activePage, setActivePage }) {
     { label: 'Sensors',        labelKey: 'common.sensors',       icon: Camera },
     { label: 'Reports',        labelKey: 'common.reports',       icon: FileText },
     { label: 'Events',         labelKey: 'common.events',        icon: CalendarDays },
+    // Display only; GET /account/directory enforces org_admin on the server.
+    ...(role === 'org_admin' ? [{ label: 'Team', labelKey: 'common.team', icon: UsersRound }] : []),
     { label: 'Profile',        labelKey: 'common.profile',       icon: UserRound },
   ]
 

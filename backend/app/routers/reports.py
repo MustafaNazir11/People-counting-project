@@ -377,6 +377,12 @@ async def _emails_sent_last_day(db: AsyncSession, user: dict) -> int:
     ))
 
 
+async def _account_email(db: AsyncSession, user: dict) -> str:
+    # Read from the database, never from the request, so the JSON cannot widen who receives reports.
+    email = await db.scalar(select(User.email).where(User.id == user["id"]))
+    return (email or "").strip().lower()
+
+
 class EmailReportRequest(ReportRequest):
     recipients: list[EmailStr] = Field(min_length=1, max_length=MAX_RECIPIENTS)
     attachment: Literal["pdf", "csv"] = "pdf"
@@ -392,6 +398,12 @@ async def email_report(
         email_service.smtp_config()  # fail fast, before the report is rendered
     except email_service.EmailNotConfigured:
         raise HTTPException(status_code=503, detail="Email is not set up on the server (SMTP settings are missing).")
+        
+    recipients = list(dict.fromkeys(str(r).strip().lower() for r in req.recipients))
+    # shortcut: only the sender's own address is allowed; add an org-level verified recipient list if teams need to share.
+    own = await _account_email(db, current_user)
+    if not own or any(r != own for r in recipients):
+        raise HTTPException(status_code=403, detail="Reports can only be emailed to your own account email address.")
     if await _emails_sent_last_day(db, current_user) >= MAX_EMAILS_PER_USER_PER_DAY:
         raise HTTPException(
             status_code=429,
@@ -402,7 +414,7 @@ async def email_report(
     file = await export(req, current_user, db)
     name = req.report_name or ("تقرير حركة الزوار" if req.language == "ar" else "Visitor Footfall Report")
     period = req.start_date.isoformat() if req.start_date == req.end_date else f"{req.start_date} to {req.end_date}"
-    recipients = list(dict.fromkeys(str(r).lower() for r in req.recipients))
+    details = {**req.model_dump(mode="json"), "recipients": recipients}  # request metadata only, never the file
     try:
         await email_service.send_report(
             recipients, name,  # the default name already carries the date range
@@ -411,6 +423,8 @@ async def email_report(
         )
     except (smtplib.SMTPException, OSError) as exc:
         logger.exception("Report email failed")
+        # A separate action, so a failed send is audited but neither shown as sent nor counted in the daily limit.
+        await log_activity(db, current_user, "report_email_failed", details)
         raise HTTPException(status_code=502, detail="The email could not be sent. Please try again later.") from exc
-    await log_activity(db, current_user, "report_email", req.model_dump(mode="json"))
+    await log_activity(db, current_user, "report_email", details)
     return {"sent_to": recipients}

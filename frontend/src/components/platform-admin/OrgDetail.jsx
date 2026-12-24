@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import {
   AlertTriangle, Ban, Building2, CalendarClock, Check, ChevronRight, Copy, Cpu, KeyRound, LayoutGrid, Pencil,
-  Plus, Power, ShieldCheck, Store, Trash2, UserCheck, UserX, Users,
+  Plus, Power, Store, Trash2, UserCheck, UserX, Users,
 } from 'lucide-react'
 import { apiPost, apiSend } from '../../api'
 import { API, LICENSE, daysLeft, formatDate, toast, useAction, useLoad } from './admin'
+import StoreDirectory from './StoreDirectory'
+import { countryName, countryOptions, groupByCountry } from '../../utils/hierarchy'
 import {
-  Alert, Avatar, Badge, Card, ConfirmDialog, EmptyState, Field, Menu, MetricCard, Modal, ModalBody, ModalFooter,
+  Alert, Badge, Card, ConfirmDialog, EmptyState, Field, Menu, MetricCard, Modal, ModalBody, ModalFooter,
   SearchInput, SkeletonRows, TabPanel, Table, Tabs, btn, btnSecondary, inputCls, selectCls, td,
 } from './ui'
 
@@ -115,7 +117,7 @@ export default function OrgDetail({ token, org, initialTab = 'overview', reloadO
         )}
         {tab === 'stores' && <StoresSection token={token} org={org} data={storesData} loadError={storesError} reload={reloadStores} onOpen={openStore} />}
         {tab === 'sensors' && <SensorsSection token={token} stores={stores} storeId={storeId} setStoreId={setStoreId} reload={reloadOrgs} onAddStore={() => setTab('stores')} />}
-        {tab === 'users' && <UsersSection token={token} org={org} data={usersData} loadError={usersError} stores={stores} reload={reloadUsers} />}
+        {tab === 'users' && <UsersSection token={token} org={org} data={usersData} loadError={usersError || storesError} stores={stores} reload={reloadUsers} />}
       </TabPanel>
     </div>
   )
@@ -245,9 +247,15 @@ function SetupCard({ stores, sensorCount, users, onGo }) {
 function StoresSection({ token, org, data, loadError, reload, onOpen }) {
   const [run, error] = useAction(reload)
   const [query, setQuery] = useState('')
+  const [country, setCountry] = useState('')
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState(null)
   const [confirm, setConfirm] = useState(null)
-  const rows = data?.stores.filter((s) => matches(query, s.name, s.location))
+  const groups = groupByCountry(data?.stores ?? [])
+  const shown = groups
+    .filter((g) => !country || g.code === country)
+    .map((g) => ({ ...g, stores: g.stores.filter((s) => matches(query, s.name, s.location, g.name)) }))
+    .filter((g) => g.stores.length > 0)
 
   const toggle = (s) => {
     const send = () => run(() => apiSend('PATCH', `${API}/stores/${s.id}/status`, token, { is_active: !s.is_active }), `Store ${s.is_active ? 'deactivated' : 'activated'}`)
@@ -258,8 +266,14 @@ function StoresSection({ token, org, data, loadError, reload, onOpen }) {
   return (
     <Card
       title="Stores"
-      description="Physical locations in this organization. Open a store to manage its sensors."
+      description="Physical locations in this organization, grouped by country. Open a store to manage its sensors."
       actions={<>
+        {groups.length > 1 && (
+          <select className={selectCls} value={country} onChange={(e) => setCountry(e.target.value)} aria-label="Filter by country">
+            <option value="">All countries</option>
+            {groups.map((g) => <option key={g.code} value={g.code}>{g.name}</option>)}
+          </select>
+        )}
         <SearchInput value={query} onChange={setQuery} placeholder="Search stores" />
         <button className={btn} onClick={() => setAdding(true)} disabled={!org.is_active} title={org.is_active ? undefined : 'Activate the organization to add stores'}>
           <Plus size={16} aria-hidden="true" /> Add store
@@ -272,51 +286,73 @@ function StoresSection({ token, org, data, loadError, reload, onOpen }) {
       ) : (
         <Table head={['Store', 'Location', 'Status', { label: <span className="sr-only">Actions</span>, className: 'w-12' }]}>
           {!data && !loadError && <SkeletonRows cols={4} />}
-          {rows?.map((s) => (
-            <tr key={s.id} className="cursor-pointer transition-colors hover:bg-subtle" onClick={() => onOpen(s.id)}>
-              <td className={td}>
-                <button className="font-medium text-ink hover:underline" onClick={(e) => { e.stopPropagation(); onOpen(s.id) }}>{s.name}</button>
-              </td>
-              <td className={`${td} text-muted`}>{s.location || '—'}</td>
-              <td className={td}><Badge tone={s.is_active ? 'success' : 'neutral'}>{s.is_active ? 'Active' : 'Inactive'}</Badge></td>
-              <td className={`${td} text-end`}>
-                <Menu
-                  label={`Actions for ${s.name}`}
-                  items={[
-                    { label: 'View sensors', icon: Cpu, onSelect: () => onOpen(s.id) },
-                    s.is_active
-                      ? { label: 'Deactivate store', icon: Ban, danger: true, divider: true, onSelect: () => toggle(s) }
-                      : { label: 'Activate store', icon: Power, divider: true, onSelect: () => toggle(s) },
-                  ]}
-                />
-              </td>
-            </tr>
-          ))}
-          {rows?.length === 0 && data.stores.length > 0 && (
-            <tr><td colSpan={4} className="px-4 py-10 text-center text-sm text-muted">No stores match “{query}”.</td></tr>
+          {shown.map((g) => [
+            <tr key={g.code} className="bg-subtle/60">
+              <th colSpan={4} scope="colgroup" className="px-4 py-2 text-start text-xs font-semibold text-muted">
+                {g.name} <span className="font-normal">· {plural(g.stores.length, 'store')}</span>
+              </th>
+            </tr>,
+            ...g.stores.map((s) => (
+              <tr key={s.id} className="cursor-pointer transition-colors hover:bg-subtle" onClick={() => onOpen(s.id)}>
+                <td className={td}>
+                  <button className="font-medium text-ink hover:underline" onClick={(e) => { e.stopPropagation(); onOpen(s.id) }}>{s.name}</button>
+                </td>
+                <td className={`${td} text-muted`}>{s.location || '—'}</td>
+                <td className={td}><Badge tone={s.is_active ? 'success' : 'neutral'}>{s.is_active ? 'Active' : 'Inactive'}</Badge></td>
+                <td className={`${td} text-end`}>
+                  <Menu
+                    label={`Actions for ${s.name}`}
+                    items={[
+                      { label: 'View sensors', icon: Cpu, onSelect: () => onOpen(s.id) },
+                      { label: 'Edit store', icon: Pencil, onSelect: () => setEditing(s) },
+                      s.is_active
+                        ? { label: 'Deactivate store', icon: Ban, danger: true, divider: true, onSelect: () => toggle(s) }
+                        : { label: 'Activate store', icon: Power, divider: true, onSelect: () => toggle(s) },
+                    ]}
+                  />
+                </td>
+              </tr>
+            )),
+          ])}
+          {data && shown.length === 0 && data.stores.length > 0 && (
+            <tr><td colSpan={4} className="px-4 py-10 text-center text-sm text-muted">No stores match the filters.</td></tr>
           )}
         </Table>
       )}
-      <AddStoreModal open={adding} onClose={() => setAdding(false)} token={token} org={org} reload={reload} onCreated={onOpen} />
+      <StoreModal open={adding} onClose={() => setAdding(false)} token={token} org={org} reload={reload} onSaved={onOpen} />
+      <StoreModal key={editing?.id} open={!!editing} store={editing} onClose={() => setEditing(null)} token={token} org={org} reload={reload} />
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
     </Card>
   )
 }
 
-function AddStoreModal({ open, onClose, token, org, reload, onCreated }) {
+const EMPTY_STORE = { name: '', location: '', country_code: '' }
+
+// Adds a store, or edits `store` (name, location, country).
+function StoreModal({ open, onClose, store, token, org, reload, onSaved }) {
   const [run, error, busy] = useAction(reload)
-  const [form, setForm] = useState({ name: '', location: '' })
+  const [form, setForm] = useState(store ? { name: store.name, location: store.location ?? '', country_code: store.country_code } : EMPTY_STORE)
   async function submit(e) {
     e.preventDefault()
-    const res = await run(() => apiPost(`${API}/organizations/${org.id}/stores`, token, form), 'Store added')
-    if (res) { setForm({ name: '', location: '' }); onClose(); onCreated(res.store.id) }
+    const res = store
+      ? await run(() => apiSend('PATCH', `${API}/stores/${store.id}`, token, form), 'Store updated')
+      : await run(() => apiPost(`${API}/organizations/${org.id}/stores`, token, form), 'Store added')
+    if (!res) return
+    onClose()
+    if (!store) { setForm(EMPTY_STORE); onSaved(res.store.id) }
   }
   return (
-    <Modal open={open} onClose={onClose} title="Add store" description={`New store in ${org.name}.`}>
+    <Modal open={open} onClose={onClose} title={store ? `Edit ${store.name}` : 'Add store'} description={store ? `Store in ${org.name}.` : `New store in ${org.name}.`}>
       <form onSubmit={submit}>
         <ModalBody>
           <Field label="Store name">
             <input className={inputCls} required minLength={2} autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          </Field>
+          <Field label="Country" hint="Stores are grouped by country for admins and users.">
+            <select className={inputCls} required value={form.country_code} onChange={(e) => setForm({ ...form, country_code: e.target.value })}>
+              <option value="" disabled>Select a country</option>
+              {countryOptions().map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+            </select>
           </Field>
           <Field label="Location" hint="Optional, e.g. mall or city.">
             <input className={inputCls} value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
@@ -325,7 +361,7 @@ function AddStoreModal({ open, onClose, token, org, reload, onCreated }) {
         </ModalBody>
         <ModalFooter>
           <button type="button" className={btnSecondary} onClick={onClose} disabled={busy}>Cancel</button>
-          <button className={btn} disabled={busy}>{busy ? 'Adding…' : 'Add store'}</button>
+          <button className={btn} disabled={busy}>{busy ? 'Saving…' : store ? 'Save changes' : 'Add store'}</button>
         </ModalFooter>
       </form>
     </Modal>
@@ -519,18 +555,12 @@ function CredentialsModal({ created, onClose }) {
   )
 }
 
-const ROLE = {
-  org_admin: { label: 'Org admin', tone: 'info' },
-  store_user: { label: 'Store user', tone: 'neutral' },
-}
-
 function UsersSection({ token, org, data, loadError, stores, reload }) {
   const [run, error] = useAction(reload)
-  const [query, setQuery] = useState('')
   const [adding, setAdding] = useState(false)
   const [confirm, setConfirm] = useState(null)
   const [resetting, setResetting] = useState(null)
-  const rows = data?.managers.filter((m) => matches(query, m.name, m.email, m.designation))
+  const [editingAccess, setEditingAccess] = useState(null)
 
   const toggle = (m) => {
     const send = () => run(() => apiSend('PATCH', `${API}/managers/${m.id}/status`, token, { is_active: !m.is_active }), `${m.name} ${m.is_active ? 'deactivated' : 'activated'}`)
@@ -539,60 +569,117 @@ function UsersSection({ token, org, data, loadError, stores, reload }) {
   }
 
   return (
-    <Card
-      title="Users & Access"
-      description="Manage organization administrators and store-level users."
-      actions={<>
-        <SearchInput value={query} onChange={setQuery} placeholder="Search users" />
-        <button className={btn} onClick={() => setAdding(true)} disabled={!org.is_active} title={org.is_active ? undefined : 'Activate the organization to add users'}>
-          <Plus size={16} aria-hidden="true" /> Add user
-        </button>
-      </>}
-    >
-      {(loadError || error) && <div className="px-5 pt-4"><Alert>{loadError || error}</Alert></div>}
-      {data?.managers.length === 0 ? (
-        <EmptyState icon={ShieldCheck} title="No users yet" description="Create an organization admin so the client can sign in." />
-      ) : (
-        <Table head={['User', 'Email', 'Designation', 'Role', 'Status', { label: <span className="sr-only">Actions</span>, className: 'w-12' }]}>
-          {!data && !loadError && <SkeletonRows cols={6} />}
-          {rows?.map((m) => (
-            <tr key={m.id} className="transition-colors hover:bg-subtle">
-              <td className={td}>
-                <div className="flex items-center gap-3">
-                  <Avatar name={m.name} />
-                  <span className="font-medium text-ink">{m.name}</span>
-                </div>
-              </td>
-              <td className={`${td} text-body`}>{m.email}</td>
-              <td className={`${td} text-muted`}>{m.designation || '—'}</td>
-              <td className={td}><Badge tone={ROLE[m.role]?.tone ?? 'neutral'} dot={false}>{ROLE[m.role]?.label ?? m.role}</Badge></td>
-              <td className={td}><Badge tone={m.is_active ? 'success' : 'neutral'}>{m.is_active ? 'Active' : 'Inactive'}</Badge></td>
-              <td className={`${td} text-end`}>
-                <Menu
-                  label={`Actions for ${m.name}`}
-                  items={[
-                    { label: 'Change password', icon: KeyRound, onSelect: () => setResetting(m) },
-                    m.is_active
-                      ? { label: 'Deactivate user', icon: UserX, danger: true, onSelect: () => toggle(m) }
-                      : { label: 'Activate user', icon: UserCheck, onSelect: () => toggle(m) },
-                  ]}
-                />
-              </td>
-            </tr>
-          ))}
-          {rows?.length === 0 && data.managers.length > 0 && (
-            <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-muted">No users match “{query}”.</td></tr>
-          )}
-        </Table>
-      )}
+    <>
+      <StoreDirectory
+        title="Users & Access"
+        description="Browse users by country and store. Org admins see every store; store users see only their assigned stores."
+        actions={
+          <button className={btn} onClick={() => setAdding(true)} disabled={!org.is_active} title={org.is_active ? undefined : 'Activate the organization to add users'}>
+            <Plus size={16} aria-hidden="true" /> Add user
+          </button>
+        }
+        orgName={org.name}
+        stores={stores}
+        users={data?.managers}
+        error={loadError || error}
+        rowMenu={(m) => [
+          { label: 'Change password', icon: KeyRound, onSelect: () => setResetting(m) },
+          m.role === 'store_user' && { label: 'Edit store access', icon: Store, onSelect: () => setEditingAccess(m) },
+          m.is_active
+            ? { label: 'Deactivate user', icon: UserX, danger: true, onSelect: () => toggle(m) }
+            : { label: 'Activate user', icon: UserCheck, onSelect: () => toggle(m) },
+        ]}
+      />
       <Modal open={adding} onClose={() => setAdding(false)} title="Add user" description={`Create a sign-in for ${org.name}.`}>
         <AddUserForm token={token} org={org} stores={stores} reload={reload} onClose={() => setAdding(false)} />
       </Modal>
       <Modal open={!!resetting} onClose={() => setResetting(null)} title="Change password" description={resetting && `Set a new password for ${resetting.name} (${resetting.email}).`}>
         {resetting && <ChangePasswordForm token={token} user={resetting} onClose={() => setResetting(null)} />}
       </Modal>
+      <Modal open={!!editingAccess} onClose={() => setEditingAccess(null)} title="Edit store access" description={editingAccess && `Stores ${editingAccess.name} can see.`}>
+        {editingAccess && <EditAccessForm key={editingAccess.id} token={token} user={editingAccess} stores={stores} reload={reload} onClose={() => setEditingAccess(null)} />}
+      </Modal>
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
-    </Card>
+    </>
+  )
+}
+
+function EditAccessForm({ token, user, stores, reload, onClose }) {
+  const [run, error, busy] = useAction(reload)
+  const [storeIds, setStoreIds] = useState(user.store_ids)
+  // Inactive stores cannot be newly assigned, but an existing assignment to one may be kept.
+  const choices = stores?.filter((s) => s.is_active || user.store_ids.includes(s.id)) ?? []
+
+  async function submit(e) {
+    e.preventDefault()
+    if (await run(() => apiSend('PUT', `${API}/managers/${user.id}/stores`, token, { store_ids: storeIds }), `Store access updated for ${user.name}`)) onClose()
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <ModalBody>
+        <StorePicker stores={choices} value={storeIds} onChange={setStoreIds} />
+        {storeIds.length === 0 && <p className="text-xs text-muted">Select at least one store.</p>}
+        <Alert>{error}</Alert>
+      </ModalBody>
+      <ModalFooter>
+        <button type="button" className={btnSecondary} onClick={onClose} disabled={busy}>Cancel</button>
+        <button className={btn} disabled={busy || storeIds.length === 0}>{busy ? 'Saving…' : 'Save access'}</button>
+      </ModalFooter>
+    </form>
+  )
+}
+
+// Checkbox list of stores grouped by country, with search and select-all per country.
+function StorePicker({ stores, value, onChange }) {
+  const [query, setQuery] = useState('')
+  const groups = groupByCountry(stores)
+    .map((g) => ({ ...g, stores: g.stores.filter((s) => matches(query, s.name, s.location, g.name)) }))
+    .filter((g) => g.stores.length > 0)
+  const set = (ids, on) => onChange(on ? [...new Set([...value, ...ids])] : value.filter((id) => !ids.includes(id)))
+  const selected = stores.filter((s) => value.includes(s.id))
+
+  return (
+    <div>
+      <div className="overflow-hidden rounded-lg border border-line">
+        {stores.length > 6 && (
+          <div className="border-b border-line p-2">
+            <SearchInput value={query} onChange={setQuery} placeholder="Search stores or countries" className="w-full" />
+          </div>
+        )}
+        <div className="max-h-60 overflow-y-auto">
+          {groups.map((g) => {
+            const ids = g.stores.map((s) => s.id)
+            const all = ids.every((id) => value.includes(id))
+            const some = ids.some((id) => value.includes(id))
+            return (
+              <div key={g.code} role="group" aria-label={g.name} className="border-b border-line last:border-b-0">
+                <label className="flex cursor-pointer items-center gap-2.5 bg-subtle px-3 py-1.5 text-xs font-semibold text-muted">
+                  <input type="checkbox" className="accent-navy" checked={all} ref={(el) => { if (el) el.indeterminate = some && !all }} onChange={() => set(ids, !all)} aria-label={`All stores in ${g.name}`} />
+                  {g.name} <span className="font-normal">· {plural(ids.length, 'store')}</span>
+                </label>
+                {g.stores.map((s) => (
+                  <label key={s.id} className="flex cursor-pointer items-center gap-2.5 py-2 pe-3 ps-8 text-sm text-ink hover:bg-subtle">
+                    <input type="checkbox" className="accent-navy" checked={value.includes(s.id)} onChange={() => set([s.id], !value.includes(s.id))} />
+                    <span className="min-w-0 flex-1 truncate">
+                      {s.name}
+                      {s.location && <span className="text-muted"> · {s.location}</span>}
+                    </span>
+                    {!s.is_active && <Badge>Inactive</Badge>}
+                  </label>
+                ))}
+              </div>
+            )
+          })}
+          {groups.length === 0 && <p className="px-3 py-4 text-sm text-muted">No stores match “{query}”.</p>}
+        </div>
+      </div>
+      {selected.length > 0 && (
+        <p className="mt-1.5 text-xs text-muted">
+          {plural(selected.length, 'store')} selected: {selected.map((s) => `${s.name} (${countryName(s.country_code)})`).join(', ')}
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -633,10 +720,6 @@ function AddUserForm({ token, org, stores, reload, onClose }) {
   const activeStores = stores?.filter((s) => s.is_active) ?? []
   const needsStore = form.role === 'store_user' && form.store_ids.length === 0
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value })
-  const toggleStore = (id) => setForm({
-    ...form,
-    store_ids: form.store_ids.includes(id) ? form.store_ids.filter((s) => s !== id) : [...form.store_ids, id],
-  })
 
   async function submit(e) {
     e.preventDefault()
@@ -678,15 +761,7 @@ function AddUserForm({ token, org, stores, reload, onClose }) {
           <fieldset>
             <legend className="mb-1.5 text-sm font-medium text-ink">Store access</legend>
             {activeStores.length > 0 ? (
-              <div className="max-h-44 divide-y divide-line overflow-y-auto rounded-lg border border-line">
-                {activeStores.map((s) => (
-                  <label key={s.id} className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm text-ink hover:bg-subtle">
-                    <input type="checkbox" className="accent-navy" checked={form.store_ids.includes(s.id)} onChange={() => toggleStore(s.id)} />
-                    {s.name}
-                    {s.location && <span className="text-muted">· {s.location}</span>}
-                  </label>
-                ))}
-              </div>
+              <StorePicker stores={activeStores} value={form.store_ids} onChange={(ids) => setForm({ ...form, store_ids: ids })} />
             ) : (
               <p className="text-sm text-muted">{stores ? 'Add an active store first.' : 'Loading stores…'}</p>
             )}

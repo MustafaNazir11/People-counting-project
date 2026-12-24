@@ -44,7 +44,8 @@
     "endDateError": "The end date must be on or after the start date.",
     "comparison": "Comparison",
     "events": "Events",
-    "profile": "Profile"
+    "profile": "Profile",
+    "team": "Team"
   },
   "analytics": {
     "busiestDow": "Busiest day",
@@ -605,7 +606,67 @@
       "comparison_run": "Ran comparison",
       "report_generate": "Generated report",
       "report_export": "Downloaded report",
-      "report_email": "Emailed report"
+      "report_email": "Emailed report",
+      "report_email_failed": "Report email failed",
+      "login_failed": "Failed sign-in",
+      "organization_create": "Organization created",
+      "organization_status": "Organization status changed",
+      "organization_license": "License changed",
+      "store_create": "Store created",
+      "store_status": "Store status changed",
+      "user_create": "User created",
+      "user_status": "User status changed",
+      "password_reset": "Password reset",
+      "sensor_create": "Sensor registered",
+      "sensor_status": "Sensor enabled/disabled",
+      "sensor_update": "Sensor updated",
+      "sensor_delete": "Sensor deleted"
+    },
+    "platformAdmin": "Platform administrator",
+    "loginFailure": {
+      "invalid_password": "Wrong password",
+      "account_disabled": "Account disabled",
+      "organization_disabled": "Organization suspended"
     }
+  },
+  "team": {
+    "title": "Team",
+    "subtitle": "Your organization's countries, stores and the users assigned to each store.",
+    "directory": "Stores & users",
+    "readOnly": "View only. Contact your platform administrator to add users or change store access."
+  },
+  "directory": {
+    "hierarchy": "Countries and stores",
+    "breadcrumb": "Breadcrumb",
+    "organization": "Organization",
+    "allUsers": "All users",
+    "noStores": "No stores yet.",
+    "expand": "Expand {{name}}",
+    "collapse": "Collapse {{name}}",
+    "storeCount_one": "{{count}} store",
+    "storeCount_other": "{{count}} stores",
+    "userCount_one": "{{count}} user",
+    "userCount_other": "{{count}} users",
+    "search": "Search name, email, designation",
+    "status": "Status",
+    "allStatuses": "All statuses",
+    "active": "Active",
+    "inactive": "Inactive",
+    "multiOnly": "Multiple stores only",
+    "noLocation": "No location set",
+    "user": "User",
+    "email": "Email",
+    "role": "Role",
+    "stores": "Stores",
+    "actions": "Actions",
+    "actionsFor": "Actions for {{name}}",
+    "allStores": "All stores",
+    "noAssignedStores": "No stores",
+    "noUsers": "No users yet",
+    "noUsersHint": "Users appear here once they are created.",
+    "noMatches": "No users match the filters.",
+    "noStoreUsers": "No users are assigned to this store.",
+    "noCountryUsers": "No users are assigned to stores in this country.",
+    "adminsNote": "Organization admins can access every store and are listed under All users."
   }
 }

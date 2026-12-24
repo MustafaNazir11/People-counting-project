@@ -28,9 +28,40 @@ async def log_activity(db: AsyncSession, user: dict, action: str, details: dict 
         organization_id=user["organization_id"],
         user_id=user["id"],
         action=action,
-        details=details,
+        # Server-set keys go last, so client-supplied details cannot impersonate another actor.
+        details={**(details or {}), "actor": "user", "actor_role": user.get("role")},
     ))
     await db.commit()
+
+
+def stage_admin_audit(db: AsyncSession, admin: dict, organization_id: int, action: str,
+                      resource_type: str, resource_id: int, **meta) -> None:
+    """Add a platform-admin audit row to the caller's transaction: it commits or rolls back with the change.
+
+    Pass only explicit non-secret fields as meta, never a request body.
+    """
+    db.add(ActivityLog(
+        organization_id=organization_id,
+        user_id=None,  # platform admins are not organization users; the actor is recorded in details
+        action=action,
+        details={**meta, "actor": "platform_admin", "actor_id": admin["id"],
+                 "resource_type": resource_type, "resource_id": resource_id},
+    ))
+
+
+async def store_ids_by_user(db: AsyncSession, organization_id: int) -> dict[int, list[int]]:
+    """Each user's assigned store ids, counting only rows whose user and store are both in this organization."""
+    rows = (await db.execute(
+        select(UserStoreAccess.user_id, UserStoreAccess.store_id)
+        .join(User, User.id == UserStoreAccess.user_id)
+        .join(Store, Store.id == UserStoreAccess.store_id)
+        .where(User.organization_id == organization_id, Store.organization_id == organization_id)
+        .order_by(UserStoreAccess.user_id, UserStoreAccess.store_id)
+    )).all()
+    result: dict[int, list[int]] = {}
+    for user_id, store_id in rows:
+        result.setdefault(user_id, []).append(store_id)
+    return result
 
 
 def license_status(start: date | None, end: date | None, today: date) -> dict:
@@ -139,5 +170,33 @@ async def activity_logs(
                 "user_email": email,
             }
             for log, name, email in rows
+        ],
+    }
+
+
+@router.get("/directory")
+async def directory(current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Read-only Country > Store > User view of the caller's own organization, for org admins."""
+    if current_user["role"] != "org_admin":
+        raise HTTPException(status_code=403, detail="Only organization admins can view the team directory")
+    org_id = current_user["organization_id"]  # from the database via get_current_user, never from the request
+    stores = (await db.execute(
+        select(Store).where(Store.organization_id == org_id).order_by(Store.country_code, Store.name)
+    )).scalars().all()
+    users = (await db.execute(
+        select(User).where(User.organization_id == org_id).order_by(User.name)
+    )).scalars().all()
+    store_ids = await store_ids_by_user(db, org_id)
+    return {
+        "organization": (await db.get(Organization, org_id)).name,
+        "stores": [
+            {"id": s.id, "name": s.name, "location": s.location, "country_code": s.country_code,
+             "is_active": s.is_active}
+            for s in stores
+        ],
+        "users": [
+            {"id": u.id, "name": u.name, "email": u.email, "designation": u.designation, "role": u.role,
+             "is_active": u.is_active, "store_ids": store_ids.get(u.id, [])}
+            for u in users
         ],
     }

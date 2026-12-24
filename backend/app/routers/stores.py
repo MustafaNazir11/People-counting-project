@@ -33,6 +33,7 @@ async def get_stores(
             "id": store.id,
             "name": store.name,
             "location": store.location,
+            "country_code": store.country_code,
         }
         for store in stores
     ]

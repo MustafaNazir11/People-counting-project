@@ -60,7 +60,7 @@ async def db():
         org = Organization(name="Org")
         s.add(org)
         await s.flush()
-        store = Store(organization_id=org.id, name="Store")
+        store = Store(organization_id=org.id, name="Store", country_code="KW")
         s.add(store)
         await s.flush()
         sensor = Sensor(store_id=store.id, name="A", serial_number="SN-A")

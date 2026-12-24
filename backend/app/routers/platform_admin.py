@@ -1,12 +1,12 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from datetime import datetime, timezone
 import time
 from zoneinfo import ZoneInfo
-from app.routers.account import license_status
+from app.routers.account import license_status, stage_admin_audit, store_ids_by_user
 from app.services.report_analytics import REPORT_TIMEZONE
 from app.services import daily_aggregation_service as daily_aggregation
 import secrets, hashlib
@@ -30,6 +30,46 @@ router = APIRouter(
     prefix="/platform-admin",
     tags=["Platform Admin"],
 )
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
+async def _sensor_org_id(db, sensor) -> int:
+    return (await db.get(Store, sensor.store_id)).organization_id
+
+
+def _store_json(store) -> dict:
+    return {
+        "id": store.id,
+        "organization_id": store.organization_id,
+        "name": store.name,
+        "location": store.location,
+        "country_code": store.country_code,
+        "is_active": store.is_active,
+        "created_at": _iso(store.created_at),
+    }
+
+
+async def _assignable_stores(db, organization_id: int, store_ids: list[int], keep=frozenset()) -> list:
+    """The stores a store_user may be given: in this organization and active.
+
+    `keep` are the user's current store ids, which stay assignable after their store is deactivated.
+    """
+    if not store_ids:
+        raise HTTPException(status_code=422, detail="A store_user must be assigned at least one store")
+    if len(set(store_ids)) != len(store_ids):
+        raise HTTPException(status_code=422, detail="Duplicate store IDs are not allowed")
+    stores = (await db.execute(
+        select(Store).where(Store.id.in_(store_ids), Store.organization_id == organization_id)
+    )).scalars().all()
+    if len(stores) != len(store_ids) or any(not s.is_active and s.id not in keep for s in stores):
+        raise HTTPException(
+            status_code=422,
+            detail="Every store must exist, be active, and belong to this organization",
+        )
+    return stores
+
 
 oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl="/platform-admin/login",
@@ -215,6 +255,9 @@ async def create_organization(
         )
 
         db.add(organization)
+        await db.flush()
+        stage_admin_audit(db, admin, organization.id, "organization_create",
+                          "organization", organization.id, name=organization.name)
         await db.commit()
         await db.refresh(organization)
 
@@ -250,7 +293,10 @@ async def update_organization_status(
                 detail="Organization not found",
             )
 
+        was_active = organization.is_active
         organization.is_active = data.is_active
+        stage_admin_audit(db, admin, organization.id, "organization_status", "organization",
+                          organization.id, is_active={"from": was_active, "to": data.is_active})
 
         await db.commit()
         await db.refresh(organization)
@@ -283,6 +329,11 @@ async def update_organization_license(
         organization = await db.get(Organization, organization_id)
         if organization is None:
             raise HTTPException(status_code=404, detail="Organization not found")
+        stage_admin_audit(
+            db, admin, organization.id, "organization_license", "organization", organization.id,
+            license_start_date={"from": _iso(organization.license_start_date), "to": _iso(data.license_start_date)},
+            license_end_date={"from": _iso(organization.license_end_date), "to": _iso(data.license_end_date)},
+        )
         organization.license_start_date = data.license_start_date
         organization.license_end_date = data.license_end_date
         await db.commit()
@@ -328,6 +379,7 @@ async def list_organization_stores(
                     "id": store.id,
                     "name": store.name,
                     "location": store.location,
+                    "country_code": store.country_code,
                     "is_active": store.is_active,
                     "created_at": (
                         store.created_at.isoformat()
@@ -383,28 +435,55 @@ async def create_organization_store(
                 if data.location and data.location.strip()
                 else None
             ),
+            country_code=data.country_code,
             is_active=True,
         )
 
         db.add(store)
+        await db.flush()
+        stage_admin_audit(db, admin, organization_id, "store_create", "store", store.id,
+                          name=store.name, location=store.location, country_code=store.country_code)
         await db.commit()
         await db.refresh(store)
 
         return {
             "message": "Store created successfully",
-            "store": {
-                "id": store.id,
-                "organization_id": store.organization_id,
-                "name": store.name,
-                "location": store.location,
-                "is_active": store.is_active,
-                "created_at": (
-                    store.created_at.isoformat()
-                    if store.created_at
-                    else None
-                ),
-            },
+            "store": _store_json(store),
         }
+
+
+@router.patch("/stores/{store_id}")
+async def update_store(
+    store_id: int,
+    data: StoreUpdateRequest,
+    admin: dict = Depends(get_current_platform_admin),
+):
+    changes = data.model_dump(exclude_unset=True)
+    if "name" in changes and not (changes["name"] or "").strip():
+        raise HTTPException(status_code=422, detail="Store name cannot be empty")
+    if "country_code" in changes and changes["country_code"] is None:
+        raise HTTPException(status_code=422, detail="A store must have a country")
+
+    async with AsyncSessionLocal() as db:
+        store = await db.get(Store, store_id)
+
+        if store is None:
+            raise HTTPException(status_code=404, detail="Store not found")
+
+        diff = {}
+        for field, value in changes.items():
+            value = value.strip() if isinstance(value, str) else value
+            value = (value or None) if field == "location" else value
+            if getattr(store, field) != value:
+                diff[field] = {"from": getattr(store, field), "to": value}
+            setattr(store, field, value)
+
+        if diff:
+            stage_admin_audit(db, admin, store.organization_id, "store_update", "store", store.id, changes=diff)
+        await db.commit()
+        await db.refresh(store)
+
+        return {"message": "Store updated successfully", "store": _store_json(store)}
 
 
 @router.patch("/stores/{store_id}/status")
@@ -439,7 +518,10 @@ async def update_store_status(
                 detail="Cannot activate a store while its organization is suspended",
             )
 
+        was_active = store.is_active
         store.is_active = data.is_active
+        stage_admin_audit(db, admin, store.organization_id, "store_status", "store", store.id,
+                          name=store.name, is_active={"from": was_active, "to": data.is_active})
 
         await db.commit()
         await db.refresh(store)
@@ -521,32 +603,7 @@ async def create_organization_manager(
         stores = []
 
         if data.role == "store_user":
-            if not data.store_ids:
-                raise HTTPException(
-                    status_code=422,
-                    detail="A store_user must be assigned at least one store",
-                )
-
-            if len(set(data.store_ids)) != len(data.store_ids):
-                raise HTTPException(
-                    status_code=422,
-                    detail="Duplicate store IDs are not allowed",
-                )
-
-            result = await db.execute(
-                select(Store).where(
-                    Store.id.in_(data.store_ids),
-                    Store.organization_id == organization_id,
-                    Store.is_active.is_(True),
-                )
-            )
-            stores = result.scalars().all()
-
-            if len(stores) != len(data.store_ids):
-                raise HTTPException(
-                    status_code=422,
-                    detail="Every store must exist, be active, and belong to this organization",
-                )
+            stores = await _assignable_stores(db, organization_id, data.store_ids)
 
         user = User(
             name=name,
@@ -569,6 +626,8 @@ async def create_organization_manager(
                 )
             )
 
+        stage_admin_audit(db, admin, organization_id, "user_create", "user", user.id,
+                          name=user.name, role=user.role, store_ids=[store.id for store in stores])
         await db.commit()
         await db.refresh(user)
 
@@ -585,6 +644,47 @@ async def create_organization_manager(
                     store.id for store in stores
                 ],
             },
+        }
+
+
+@router.put("/managers/{manager_id}/stores")
+async def update_manager_stores(
+    manager_id: int,
+    data: ManagerStoresRequest,
+    admin: dict = Depends(get_current_platform_admin),
+):
+    async with AsyncSessionLocal() as db:
+        # Row lock: two admins saving the same user's access cannot interleave delete and insert.
+        manager = (await db.execute(
+            select(User).where(User.id == manager_id).with_for_update()
+        )).scalar_one_or_none()
+
+        if manager is None:
+            raise HTTPException(status_code=404, detail="Manager not found")
+
+        if manager.role != "store_user":
+            raise HTTPException(
+                status_code=422,
+                detail="An org_admin has access to all organization stores and does not need store_ids",
+            )
+
+        current = set((await db.execute(
+            select(UserStoreAccess.store_id).where(UserStoreAccess.user_id == manager.id)
+        )).scalars().all())
+        stores = await _assignable_stores(db, manager.organization_id, data.store_ids, keep=current)
+        new = {store.id for store in stores}
+
+        if new != current:
+            await db.execute(delete(UserStoreAccess).where(UserStoreAccess.user_id == manager.id))
+            for store_id in sorted(new):
+                db.add(UserStoreAccess(user_id=manager.id, store_id=store_id))
+            stage_admin_audit(db, admin, manager.organization_id, "user_store_access", "user", manager.id,
+                              name=manager.name, store_ids={"from": sorted(current), "to": sorted(new)})
+        await db.commit()
+
+        return {
+            "message": "Store access updated successfully",
+            "manager": {"id": manager.id, "store_ids": sorted(new)},
         }
 
 
@@ -615,7 +715,10 @@ async def update_manager_status(
                     detail="Cannot activate a manager while their organization is unavailable",
                 )
 
+        was_active = manager.is_active
         manager.is_active = data.is_active
+        stage_admin_audit(db, admin, manager.organization_id, "user_status", "user", manager.id,
+                          name=manager.name, is_active={"from": was_active, "to": data.is_active})
 
         await db.commit()
         await db.refresh(manager)
@@ -653,6 +756,9 @@ async def update_manager_password(
             )
 
         manager.password_hash = hash_password(data.password)
+        # Records only that a reset happened, never the password or its hash.
+        stage_admin_audit(db, admin, manager.organization_id, "password_reset", "user", manager.id,
+                          name=manager.name)
         await db.commit()
 
         return {"message": "Password updated successfully"}
@@ -720,6 +826,8 @@ async def create_sensor(
         )
 
         db.add(credential)
+        stage_admin_audit(db, admin, store.organization_id, "sensor_create", "sensor", sensor.id,
+                          name=sensor.name, store_id=store.id, serial_number=sensor.serial_number)
         await db.commit()
         await db.refresh(sensor)
 
@@ -823,7 +931,10 @@ async def update_sensor_status(
                     detail="Cannot enable a sensor for an inactive organization",
                 )
 
+        was_enabled = sensor.is_enabled
         sensor.is_enabled = data.is_enabled
+        stage_admin_audit(db, admin, await _sensor_org_id(db, sensor), "sensor_status", "sensor", sensor.id,
+                          name=sensor.name, is_enabled={"from": was_enabled, "to": data.is_enabled})
         await db.commit()
         await db.refresh(sensor)
 
@@ -856,6 +967,8 @@ async def list_organization_managers(
             .where(User.organization_id == organization_id)
             .order_by(User.id)
         )
+        users = result.scalars().all()
+        store_ids = await store_ids_by_user(db, organization_id)
 
         return {
             "managers": [
@@ -866,8 +979,9 @@ async def list_organization_managers(
                     "role": user.role,
                     "designation": user.designation,
                     "is_active": user.is_active,
+                    "store_ids": store_ids.get(user.id, []),
                 }
-                for user in result.scalars().all()
+                for user in users
             ],
         }
 
@@ -889,10 +1003,17 @@ async def update_sensor(
         if "name" in changes and not (changes["name"] or "").strip():
             raise HTTPException(status_code=422, detail="Sensor name cannot be empty")
 
+        diff = {}
         for field, value in changes.items():
             value = value.strip() if isinstance(value, str) else value
-            setattr(sensor, field, value if field == "name" else (value or None))
+            value = value if field == "name" else (value or None)
+            if getattr(sensor, field) != value:
+                diff[field] = {"from": getattr(sensor, field), "to": value}
+            setattr(sensor, field, value)
 
+        if diff:
+            stage_admin_audit(db, admin, await _sensor_org_id(db, sensor), "sensor_update", "sensor",
+                              sensor.id, changes=diff)
         await db.commit()
         await db.refresh(sensor)
 
@@ -923,9 +1044,11 @@ async def delete_sensor(
         if sensor is None:
             raise HTTPException(status_code=404, detail="Sensor not found")
 
+        stage_admin_audit(db, admin, await _sensor_org_id(db, sensor), "sensor_delete", "sensor", sensor.id,
+                          name=sensor.name, store_id=sensor.store_id, serial_number=sensor.serial_number)
         await db.delete(sensor)
 
-        try:
+        try:  # the audit row shares this transaction, so a refused delete leaves no "deleted" entry
             await db.commit()
         except IntegrityError:
             # Readings/aggregates reference the sensor without cascade: never wipe footfall history.

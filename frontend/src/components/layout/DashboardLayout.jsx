@@ -30,14 +30,14 @@ export default function DashboardLayout({
   return (
     <div className="flex min-h-screen">
       <div className="hidden bg-navy md:block">
-        <Sidebar activePage={activePage} setActivePage={setActivePage} />
+        <Sidebar activePage={activePage} setActivePage={setActivePage} role={user?.role} />
       </div>
 
       {menuOpen && (
         <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true">
           <button aria-label="Close menu" className="absolute inset-0 bg-ink/40" onClick={() => setMenuOpen(false)} />
           <div className="absolute inset-y-0 start-0 shadow-xl">
-            <Sidebar activePage={activePage} setActivePage={navigate} />
+            <Sidebar activePage={activePage} setActivePage={navigate} role={user?.role} />
           </div>
         </div>
       )}

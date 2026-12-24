@@ -14,6 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     CheckConstraint,
     Date,
+    CHAR,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -140,6 +141,10 @@ class Store(Base):
     location: Mapped[str | None] = mapped_column(
         String(500), nullable=True
     )
+    # ISO 3166-1 alpha-2 (e.g. KW, IN). Names come from the client's Intl.DisplayNames, so no countries table.
+    country_code: Mapped[str] = mapped_column(
+        CHAR(2), nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now
     )
@@ -148,6 +153,12 @@ class Store(Base):
         nullable=False,
         default=True,
         server_default="true",
+    )
+
+    # Kept identical to migrations/0018_store_country.sql and STORE_COUNTRY_MIGRATION in main.py.
+    __table_args__ = (
+        CheckConstraint("country_code ~ '^[A-Z]{2}$'", name="ck_stores_country_code"),
+        Index("ix_stores_org_country", "organization_id", "country_code"),
     )
 
 
@@ -215,6 +226,11 @@ class UserStoreAccess(Base):
     store_id: Mapped[int] = mapped_column(
         ForeignKey("stores.id"),
         primary_key=True,
+    )
+
+    # The primary key leads with user_id; this serves "users of a store".
+    __table_args__ = (
+        Index("ix_user_store_access_store_id", "store_id"),
     )
 
 

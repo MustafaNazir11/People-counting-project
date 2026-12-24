@@ -74,6 +74,15 @@ from app.auth.auth import (
 from app.security import check_login_allowed, record_login_failure, record_login_success
 
 
+def _actor(user: User) -> dict:
+    return {"id": user.id, "organization_id": user.organization_id, "role": user.role}
+
+
+async def _log_login_failure(db: AsyncSession, user: User, reason: str) -> None:
+    # Only a reason code: never the submitted password or username text.
+    await log_activity(db, _actor(user), "login_failed", {"reason": reason})
+
+
 @router.post("/login")
 async def login(
     request: Request,
@@ -97,12 +106,15 @@ async def login(
         user.password_hash if user else DUMMY_PASSWORD_HASH
     ) or not user:
         record_login_failure(request, account)
+        if user:  # unknown emails have no organization to log to; the rate limiter still counts them
+            await _log_login_failure(db, user, "invalid_password")
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password"
         )
 
     if not user.is_active:
+        await _log_login_failure(db, user, "account_disabled")
         raise HTTPException(
             status_code=403,
             detail="User account is disabled",
@@ -111,13 +123,14 @@ async def login(
     organization = await db.get(Organization, user.organization_id)
 
     if organization is None or not organization.is_active:
+        await _log_login_failure(db, user, "organization_disabled")
         raise HTTPException(
             status_code=403,
             detail="Organization access is disabled",
         )
 
     record_login_success(account)
-    await log_activity(db, {"id": user.id, "organization_id": user.organization_id}, "login")
+    await log_activity(db, _actor(user), "login")
 
     token = create_access_token(
         user.id,

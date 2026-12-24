@@ -1,4 +1,5 @@
 import asyncio
+import smtplib
 from datetime import date
 
 import pytest
@@ -55,10 +56,14 @@ def test_request_validates_recipients():
         reports.EmailReportRequest(**BASE, recipients=[f"u{i}@x.com" for i in range(reports.MAX_RECIPIENTS + 1)])
 
 
-def test_endpoint_sends_export_and_dedupes(monkeypatch):
+OWN = "Manager@Store.com"  # stored as registered; comparisons are case-insensitive
+
+
+def _setup(monkeypatch, sent_today=0, send=None):
+    """Stub SMTP settings, export, account lookup, quota and audit log; returns (sent, logged)."""
     monkeypatch.setenv("SMTP_HOST", "smtp.x.com")
     monkeypatch.setenv("SMTP_FROM", "reports@x.com")
-    sent = {}
+    sent, logged = {}, []
 
     async def fake_export(req, user, db):
         return Response(content=b"a,b", media_type="text/csv; charset=utf-8")
@@ -66,24 +71,78 @@ def test_endpoint_sends_export_and_dedupes(monkeypatch):
     async def fake_send(*args):
         sent["args"] = args
 
-    monkeypatch.setattr(reports, "export_csv", fake_export)
-    monkeypatch.setattr(email_service, "send_report", fake_send)
-    monkeypatch.setattr(reports, "_emails_sent_last_day", lambda db, user: _async(0))
-    logged = []
-
     async def fake_log(db, user, action, details=None):
-        logged.append((action, details["recipients"]))
+        logged.append((action, details))
 
+    monkeypatch.setattr(reports, "export_csv", fake_export)
+    monkeypatch.setattr(reports, "export_pdf", fake_export)
+    monkeypatch.setattr(email_service, "send_report", send or fake_send)
+    monkeypatch.setattr(reports, "_account_email", lambda db, user: _async(OWN.lower()))
+    monkeypatch.setattr(reports, "_emails_sent_last_day", lambda db, user: _async(sent_today))
     monkeypatch.setattr(reports, "log_activity", fake_log)
+    return sent, logged
+
+
+def test_endpoint_sends_export_to_own_address_and_dedupes(monkeypatch):
+    sent, logged = _setup(monkeypatch)
     req = reports.EmailReportRequest(**BASE, report_name="Diwali", attachment="csv",
-                                     recipients=["A@x.com", "a@x.com", "b@x.com"])
-    out = asyncio.run(reports.email_report(req, {}, None))
-    assert out == {"sent_to": ["a@x.com", "b@x.com"]}
-    assert logged == [("report_email", ["A@x.com", "a@x.com", "b@x.com"])]
+                                     recipients=[" manager@store.com", "MANAGER@STORE.COM", OWN])
+    out = asyncio.run(reports.email_report(req, {"id": 1}, None))
+    assert out == {"sent_to": ["manager@store.com"]}
+    [(action, details)] = logged
+    assert action == "report_email" and details["recipients"] == ["manager@store.com"]
+    assert details["report_name"] == "Diwali" and details["attachment"] == "csv"
     recipients, subject, _body, data, filename, mime = sent["args"]
+    assert recipients == ["manager@store.com"]
     assert subject == "Diwali"  # the report name carries the dates; subject does not repeat them
     assert (data, mime, filename.endswith(".csv")) == (b"a,b", "text/csv", True)
     assert req.start_date == date(2026, 11, 8)
+
+
+@pytest.mark.parametrize("recipients", [
+    ["outsider@evil.com"],
+    ["manager@store.com", "outsider@evil.com"],  # one bad address rejects the whole request
+    ["manager@store.co"],
+    ["manager+x@store.com"],
+])
+def test_endpoint_403_for_other_recipients(monkeypatch, recipients):
+    sent, logged = _setup(monkeypatch)
+    req = reports.EmailReportRequest(**BASE, recipients=recipients)
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(reports.email_report(req, {"id": 1}, None))
+    assert e.value.status_code == 403
+    assert "outsider" not in e.value.detail and "manager" not in e.value.detail  # no addresses leaked
+    assert sent == {} and logged == []
+
+
+def test_endpoint_403_when_account_has_no_email(monkeypatch):
+    sent, _ = _setup(monkeypatch)
+    monkeypatch.setattr(reports, "_account_email", lambda db, user: _async(""))
+    req = reports.EmailReportRequest(**BASE, recipients=["manager@store.com"])
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(reports.email_report(req, {"id": 1}, None))
+    assert e.value.status_code == 403 and sent == {}
+
+
+def test_endpoint_smtp_failure_is_logged_as_failed_not_sent(monkeypatch):
+    async def broken_send(*args):
+        raise smtplib.SMTPServerDisconnected("down")
+
+    _sent, logged = _setup(monkeypatch, send=broken_send)
+    req = reports.EmailReportRequest(**BASE, recipients=[OWN])
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(reports.email_report(req, {"id": 1}, None))
+    assert e.value.status_code == 502
+    assert [a for a, _ in logged] == ["report_email_failed"]
+    assert logged[0][1]["recipients"] == ["manager@store.com"]
+
+
+def test_account_email_reads_database_and_normalizes():
+    class FakeDB:
+        async def scalar(self, stmt):
+            return "  Manager@Store.COM "
+
+    assert asyncio.run(reports._account_email(FakeDB(), {"id": 1})) == "manager@store.com"
 
 
 def test_endpoint_503_without_settings(monkeypatch):
@@ -99,16 +158,11 @@ async def _async(value):
 
 
 def test_endpoint_429_after_daily_email_limit(monkeypatch):
-    monkeypatch.setenv("SMTP_HOST", "smtp.x.com")
-    monkeypatch.setenv("SMTP_FROM", "reports@x.com")
-    monkeypatch.setattr(reports, "_emails_sent_last_day",
-                        lambda db, user: _async(reports.MAX_EMAILS_PER_USER_PER_DAY))
-
     async def must_not_send(*args):
         raise AssertionError("email sent over the limit")
 
-    monkeypatch.setattr(email_service, "send_report", must_not_send)
-    req = reports.EmailReportRequest(**BASE, recipients=["a@x.com"])
+    _setup(monkeypatch, sent_today=reports.MAX_EMAILS_PER_USER_PER_DAY, send=must_not_send)
+    req = reports.EmailReportRequest(**BASE, recipients=[OWN])
     with pytest.raises(HTTPException) as e:
         asyncio.run(reports.email_report(req, {"id": 1}, None))
     assert e.value.status_code == 429

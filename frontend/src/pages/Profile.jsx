@@ -47,6 +47,8 @@ function LicenseBar({ license }) {
   )
 }
 
+const AUDIT_KEYS = new Set(['actor', 'actor_id', 'actor_role', 'resource_type', 'resource_id'])
+
 function describe(log, t, storeName, sensorName) {
   const d = log.details || {}
   const range = (x) => (x.start_date ? `${x.start_date} → ${x.end_date}` : '')
@@ -57,6 +59,13 @@ function describe(log, t, storeName, sensorName) {
     x.zone_keys?.length ? t('profile.zones', { n: x.zone_keys.length }) : null,
   ].filter(Boolean).join(' · ')
   if (log.action === 'login') return ''
+  if (log.action === 'login_failed') return t(`profile.loginFailure.${d.reason}`, d.reason || '')
+  if (d.resource_type) {
+    // shortcut: field names are shown raw; translate them if org admins find the admin entries hard to read.
+    const show = (v) => (v && typeof v === 'object' ? JSON.stringify(v) : String(v))
+    const meta = Object.entries(d).filter(([k]) => !AUDIT_KEYS.has(k)).map(([k, v]) => `${k}: ${show(v)}`)
+    return [`${d.resource_type} #${d.resource_id}`, ...meta].join(' · ')
+  }
   if (log.action === 'comparison_run') {
     return Object.entries(d.sides || {})
       .map(([side, s]) => `${side.toUpperCase()}: ${s.label || scope(s)} (${range(s)})`)
@@ -113,7 +122,7 @@ function ActivityLogs({ token }) {
                 <tr key={log.id} className="align-top">
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums text-body">{fmt.format(new Date(log.created_at))}</td>
                   <td className="px-3 py-2">
-                    <p className="font-medium text-ink">{log.user_name || t('profile.deletedUser')}</p>
+                    <p className="font-medium text-ink">{log.user_name || (log.details?.actor === 'platform_admin' ? t('profile.platformAdmin') : t('profile.deletedUser'))}</p>
                     <p className="text-xs text-muted">{log.user_email}</p>
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-body">{t(`profile.actions.${log.action}`, log.action)}</td>

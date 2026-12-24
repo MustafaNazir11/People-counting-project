@@ -10,6 +10,7 @@ import Reports from './pages/Reports'
 import Comparison from './pages/Comparison'
 import Events from './pages/Events'
 import Profile from './pages/Profile'
+import Team from './pages/Team'
 
 
 function readStoredUser() {
@@ -97,6 +98,8 @@ export default function App() {
         <Comparison token={auth.token} />
       ) : activePage === 'Events' ? (
         <Events token={auth.token} onOpenReport={(ev) => { setReportEvent(ev); setActivePage('Reports') }} />
+      ) : activePage === 'Team' && auth.user.role === 'org_admin' ? (
+        <Team token={auth.token} />
       ) : activePage === 'Profile' ? (
         <Profile token={auth.token} />
       ) : activePage === 'Reports' ? (

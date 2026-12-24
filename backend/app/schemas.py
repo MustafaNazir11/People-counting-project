@@ -1,6 +1,15 @@
 from datetime import date
+from typing import Annotated
 
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, EmailStr, Field, model_validator
+
+# shortcut: checks the ISO 3166 alpha-2 shape, not that the code is assigned; the admin UI offers only real
+# countries. Upgrade to a code list if codes arrive from other clients.
+CountryCode = Annotated[
+    str,
+    BeforeValidator(lambda v: v.strip().upper() if isinstance(v, str) else v),
+    Field(pattern=r"^[A-Z]{2}$"),
+]
 
 
 class RegisterRequest(BaseModel):
@@ -49,6 +58,15 @@ class StoreCreateRequest(BaseModel):
         default=None,
         max_length=500,
     )
+    country_code: CountryCode
+
+
+class StoreUpdateRequest(BaseModel):
+    # Omitted fields are unchanged; name and country_code cannot be cleared.
+    name: str | None = Field(default=None, min_length=2, max_length=255)
+    location: str | None = Field(default=None, max_length=500)
+    country_code: CountryCode | None = None
+
 
 class StoreStatusRequest(BaseModel):
     is_active: bool
@@ -72,6 +90,10 @@ class ManagerCreateRequest(BaseModel):
     role: str = "store_user"
     designation: str | None = Field(default=None, max_length=120)
     store_ids: list[int] = []
+
+
+class ManagerStoresRequest(BaseModel):
+    store_ids: list[int]
 
 
 class ManagerStatusRequest(BaseModel):

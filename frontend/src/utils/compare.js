@@ -36,3 +36,23 @@ export function parseLineKey(key) {
   const i = key.indexOf(':')
   return { sensor_id: Number(key.slice(0, i)), line_uuid: key.slice(i + 1) }
 }
+
+// Every hour sharing the highest count (ties are all peaks); [] when no hour had anyone in.
+export function peakHours(values) {
+  const max = Math.max(0, ...values.map((v) => v ?? 0))
+  return max > 0 ? values.flatMap((v, h) => (v === max ? [h] : [])) : []
+}
+
+// Male/female summed over distinct scopes (a scope picked on two sides counts once); % from the totals, not averaged.
+export function combineGender(sides) {
+  const seen = new Set()
+  let male = 0, female = 0
+  for (const s of sides) {
+    if (seen.has(s.key)) continue
+    seen.add(s.key)
+    if (s.has) { male += s.male ?? 0; female += s.female ?? 0 }
+  }
+  const total = male + female
+  const malePct = total ? Math.round((male * 1000) / total) / 10 : null
+  return { has: total > 0, male, female, malePct, femalePct: total ? Math.round((100 - malePct) * 10) / 10 : null, keys: [...seen] }
+}

@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, AlertTriangle, ArrowLeftRight, ChevronDown, GitCompareArrows, Info, Loader2, Pencil, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-// Age hidden: add Bar, BarChart here and AGE_BUCKET_KEYS to the analyticsHelpers import.
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+// Age hidden: add AGE_BUCKET_KEYS to the analyticsHelpers import.
+import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiFetch, apiPost, trackActivity } from '../api'
 import useStores from '../hooks/useStores'
 import useSensors from '../hooks/useSensors'
 import useSavedEvents from '../hooks/useSavedEvents'
 import {
-  ENTRY_COLOR, EXIT_COLOR, FEMALE_COLOR, MALE_COLOR, PEAK_COLOR, X_AXIS_H, axisTick, formatDateShort, tooltipStyle, xAxisLabel,
+  ENTRY_COLOR, EXIT_COLOR, GENDER_PIE_COLORS, MALE_COLOR, PEAK_COLOR, X_AXIS_H, axisTick, formatDateShort, tooltipStyle, xAxisLabel,
 } from '../components/analytics/analyticsHelpers'
 import { arNum } from '../utils/arNum'
 import { addDays, daysInRange, initialPeriodState, kuwaitToday, monthBounds, resolvePeriod } from '../utils/periods'
-import { availability, dayValue, difference, lineKeyOf, parseLineKey, perDay, scopeMetrics } from '../utils/compare'
+import { availability, combineGender, dayValue, difference, lineKeyOf, parseLineKey, peakHours, perDay, scopeMetrics } from '../utils/compare'
+import { Donut } from '../components/analytics/TrafficDistribution'
 import { formatDuration } from '../components/analytics/RegionAnalytics'
 import {
   EventSelector, FESTIVAL_EVENTS, FieldRow, PeriodInputs, SegmentedControl, SelectWrapper,
@@ -21,14 +22,15 @@ import {
 // Each side is one /reports/preview request: the report engine does every calculation.
 // Store-scoped modes (Store vs Store, Peak Time) can add sides up to ALL_SIDES; every other mode has exactly SIDES. A is the baseline.
 const SIDES = ['a', 'b']
-// shortcut: six sides (one colour each); add a letter and a colour if more are needed.
-const ALL_SIDES = ['a', 'b', 'c', 'd', 'e', 'f']
-const SIDE_COLOR = { a: ENTRY_COLOR, b: PEAK_COLOR, c: EXIT_COLOR, d: MALE_COLOR, e: '#6F8F72', f: '#8A6A8F' }
+// shortcut: eight sides (one colour each); add a letter and a colour if more are needed.
+const ALL_SIDES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+const SIDE_COLOR = { a: ENTRY_COLOR, b: PEAK_COLOR, c: EXIT_COLOR, d: MALE_COLOR, e: '#6F8F72', f: '#8A6A8F', g: '#4F7C8A', h: '#9A6B4F' }
 const sidesOf = (obj) => ALL_SIDES.filter((id) => id in obj)
 const sideName = (t, id) => (id === 'a' ? t('comparison.sideA') : id === 'b' ? t('comparison.sideB') : t('comparison.side', { side: id.toUpperCase() }))
 const METRICS = ['entries', 'peak_hour', 'busiest_day', 'hourly_footfall', 'daily_footfall',
   'male', 'female_unclassified', /* Age hidden: 'age_distribution', */ 'exits', 'avg_entries_per_active_hour']
-const PERIOD_TYPES = ['day', 'week', 'month', 'quarter', 'year', 'custom']
+const PRESET_TYPES = ['today', 'last7days', 'last30days']
+const PERIOD_TYPES = [...PRESET_TYPES, 'day', 'week', 'month', 'quarter', 'year', 'custom']
 
 // scope: who chooses what is counted ('shared' = once for both sides, else each side picks a store/sensor/line).
 // period: who chooses the dates ('shared' = once for both sides, else per side and how).
@@ -240,21 +242,23 @@ function ScopeFields({ value, onChange, token, stores, sensors, storesLoading, s
 
 // end: an extra control at the far end of the period-type row.
 function StandardPeriod({ value, onChange, end }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="max-w-full overflow-x-auto">
           <SegmentedControl
-            options={PERIOD_TYPES.map((p) => ({ value: p, label: t(`reports.${p}`) }))}
+            options={PERIOD_TYPES.map((p) => ({ value: p, label: t(PRESET_TYPES.includes(p) ? `analytics.presets.${p}` : `reports.${p}`) }))}
             value={value.periodType}
             onChange={(v) => onChange({ periodType: v })}
           />
         </div>
         {end}
       </div>
-      <PeriodInputs periodType={value.periodType} periodState={value.period}
-        onChange={(patch) => onChange({ period: { ...value.period, ...patch } })} />
+      {PRESET_TYPES.includes(value.periodType)
+        ? <p className="text-sm text-body"><bdi>{periodLabel(...resolvePeriod(value.periodType, value.period), i18n.language)}</bdi> · {t('reports.timezone')}</p>
+        : <PeriodInputs periodType={value.periodType} periodState={value.period}
+          onChange={(patch) => onChange({ period: { ...value.period, ...patch } })} />}
     </div>
   )
 }
@@ -502,98 +506,138 @@ function HeadToHead({ title, values, labels, format = fmt, suffix = '' }) {
   )
 }
 
-// Hour of day as a heat strip: one row per side, one shared scale, each side's peak outlined.
-function HourStrip({ rows, s, labels, perDayNote, className }) {
+const HOURS = Array.from({ length: 24 }, (_, h) => h)
+const peakText = (hours) => hours.map(hourLabel).join(', ')
+
+// One side's 24 hourly bars; every hour tied for the maximum is a peak (accent colour, count above the bar).
+function SideHours({ id, label, has, peak }) {
+  const { t } = useTranslation()
+  const tops = new Set(peak.hours)
+  const data = HOURS.map((h) => ({ h, v: peak.values[h] ?? 0 }))
+  const empty = !has ? t('comparison.noHourReadings') : !tops.size ? t('comparison.zeroTraffic') : null
+  const topLabel = ({ x, y, width, index, value }) => (tops.has(index)
+    ? <text key={index} x={x + width / 2} y={y - 4} textAnchor="middle" fontSize={10} fontWeight={600} fill="#17263C">{arNum(value)}</text>
+    : null)
+  return (
+    <div className="min-w-0 rounded-xl border border-subtle p-3">
+      <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink">
+        <SideBadge id={id} /><bdi className="truncate" title={label}>{label}</bdi>
+      </p>
+      <p className="mt-1 min-h-[2rem] text-xs text-body">
+        {empty ?? <bdi>{t('comparison.peakTraffic', { hours: peakText(peak.hours), n: arNum(peak.max) })}</bdi>}
+      </p>
+      <div className="relative h-[170px] w-full" dir="ltr" role="img"
+        aria-label={`${label}: ${empty ?? t('comparison.peakTraffic', { hours: peakText(peak.hours), n: arNum(peak.max) })}`}>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 16, right: 4, left: 0, bottom: 0 }} barCategoryGap="12%">
+            <CartesianGrid stroke="#EFEBE3" vertical={false} />
+            <XAxis dataKey="h" interval={2} tickLine={false} axisLine={{ stroke: '#E7E2D8' }} tick={axisTick}
+              tickFormatter={(h) => String(h).padStart(2, '0')} />
+            <YAxis tickLine={false} axisLine={false} tick={axisTick} width={36} allowDecimals={false} tickFormatter={arNum} />
+            {has && <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#FAF8F3' }}
+              labelFormatter={(h) => hourLabel(h)} formatter={(v) => [arNum(v), t('reports.metrics.entries')]} />}
+            <Bar dataKey="v" radius={[2, 2, 0, 0]} isAnimationActive={false} label={topLabel}>
+              {data.map((d) => <Cell key={d.h} fill={tops.has(d.h) ? PEAK_COLOR : ENTRY_COLOR} />)}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+        {empty && <p className="absolute inset-0 flex items-center justify-center text-center text-sm text-faint">{empty}</p>}
+      </div>
+    </div>
+  )
+}
+
+// One hourly chart per side, each with its own peak; never one peak across sides.
+function PeakHours({ s, labels, peaks, perDayNote }) {
   const { t } = useTranslation()
   const ids = sidesOf(s)
-  const max = Math.max(1, ...rows.flatMap((r) => ids.map((id) => r[id] ?? 0)))
-  const cols = { gridTemplateColumns: `2rem repeat(${rows.length}, minmax(0, 1fr))` }
   return (
     <Card
       title={t('comparison.peakHourAnalysis')}
-      className={className}
       subtitle={`${t('reports.metrics.hourly_footfall')} · ${t('reports.timezone')}${perDayNote ? ` · ${t('comparison.perDayWithData')}` : ''}`}
-      footer={
-        <div className="space-y-1">
-          {ids.map((id) => (
-            <p key={id} className="flex items-center gap-2 text-body">
-              <SideBadge id={id} />
-              {s[id].peak
-                ? <><bdi>{s[id].peak.label}</bdi><span className="ms-auto font-semibold tabular-nums text-ink"><bdi>{arNum(s[id].peak.entries)}</bdi></span></>
-                : <bdi>{t('reports.noData')}</bdi>}
-            </p>
-          ))}
-          <div><span className="text-muted">{t('comparison.peakEntries')}:</span><Deltas values={pick(s, (x) => x.peak?.entries)} /></div>
-        </div>
-      }
+      footer={<span className="text-muted">{t('comparison.peakBarsNote')}</span>}
     >
-      {rows.length ? (
-        <div dir="ltr" className="space-y-1">
-          {ids.map((id) => (
-            <div key={id} className="grid items-center gap-[2px]" style={cols} role="img"
-              aria-label={`${labels[id]}: ${s[id].peak ? s[id].peak.label : t('reports.noData')}`}>
-              <SideBadge id={id} />
-              {rows.map((r) => {
-                const v = r[id]
-                const peak = s[id].peak?.hour === r.hour
-                return (
-                  <div key={r.hour} title={`${id.toUpperCase()} · ${hourLabel(r.hour)} · ${v == null ? '–' : arNum(v)}`}
-                    className={`h-8 rounded-[3px] ${peak ? 'outline-2 outline-offset-1 outline-ink' : ''}`}
-                    style={{ background: v ? tint(SIDE_COLOR[id], 0.15 + (0.85 * v) / max) : 'var(--color-subtle)' }} />
-                )
-              })}
-            </div>
-          ))}
-          <div className="grid gap-[2px] pt-1 text-center font-mono text-[10px] text-muted" style={cols}>
-            <span />
-            {rows.map((r, i) => <span key={r.hour}>{i % 2 === 0 ? String(r.hour).padStart(2, '0') : ''}</span>)}
-          </div>
-          <p className="pt-1 text-[11px] text-muted">{t('comparison.heatScale')}</p>
-        </div>
-      ) : <p className="py-6 text-center text-sm text-faint">{t('reports.noData')}</p>}
+      <div className={`grid grid-cols-1 gap-3 md:grid-cols-2 ${ids.length > 2 ? 'xl:grid-cols-3' : ''}`}>
+        {ids.map((id) => <SideHours key={id} id={id} label={labels[id]} has={s[id].has} peak={peaks[id]} />)}
+      </div>
     </Card>
   )
 }
 
-// 100% bar per side: male vs female, 2px gap between segments.
-function GenderSplit({ s, labels }) {
+// Male vs female pie (the house Donut) with counts and shares in the legend; hover a slice for the same.
+function GenderPie({ g }) {
   const { t } = useTranslation()
   const L = (id) => t(`reports.metrics.${id}`)
-  const parts = [['male', MALE_COLOR, 'male', 'malePct'], ['female_unclassified', FEMALE_COLOR, 'female', 'femalePct']]
+  const total = (g.male ?? 0) + (g.female ?? 0)
+  if (!g.has || !total) return <p className="py-10 text-center text-sm text-faint">{t('comparison.noHourReadings')}</p>
+  const items = [
+    { key: 'male', entries: g.male, percentage: g.malePct },
+    { key: 'female_unclassified', entries: g.female, percentage: g.femalePct },
+  ]
+  return (
+    <>
+      <Donut items={items} colors={GENDER_PIE_COLORS} total={total} names={L} pct={pctFmt} centerLabel={t('comparison.visitors')} />
+      <ul className="space-y-1 text-xs text-body">
+        {items.map((d, i) => (
+          <li key={d.key} className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: GENDER_PIE_COLORS[i] }} />
+            {L(d.key)}
+            <span className="ms-auto tabular-nums text-ink"><bdi>{arNum(d.entries)} · {pctFmt(d.percentage)}</bdi></span>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+// Per side, or one pie for all sides combined (counts summed, % from the sums). keys: what each side counts, so a repeat counts once.
+function GenderSplit({ s, labels, keys = {} }) {
+  const { t } = useTranslation()
+  const ids = sidesOf(s)
+  const [view, setView] = useState('each')
+  const combined = combineGender(ids.map((id) => ({ key: keys[id] ?? id, ...s[id] })))
+  const included = ids.filter((id, i) => ids.findIndex((x) => (keys[x] ?? x) === (keys[id] ?? id)) === i)
+  const all = view === 'all' && ids.length > 1
   return (
     <Card
       title={t('comparison.visitorComposition')}
-      footer={<><span className="text-muted">{t('comparison.femaleShare')}:</span><Deltas values={pick(s, (x) => x.femalePct)} points /></>}
+      footer={!all && <><span className="text-muted">{t('comparison.femaleShare')}:</span><Deltas values={pick(s, (x) => x.femalePct)} points /></>}
     >
-      <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-body">
-        {parts.map(([id, color]) => (
-          <span key={id} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />{L(id)}</span>
-        ))}
-      </div>
-      <div className="space-y-3">
-        {sidesOf(s).map((id) => (
-          <div key={id}>
-            <div className="flex items-center gap-3">
-              <SideBadge id={id} />
-              {s[id].has ? (
-                <div className="flex h-7 min-w-0 flex-1 gap-[2px]" role="img"
-                  aria-label={`${labels[id]}: ${L('male')} ${pctFmt(s[id].malePct)}, ${L('female_unclassified')} ${pctFmt(s[id].femalePct)}`}>
-                  {parts.map(([part, color, count, pct]) => s[id][count] > 0 && (
-                    <div key={part} className="h-full rounded-[4px]" style={{ width: `${s[id][pct]}%`, background: color }}
-                      title={`${L(part)}: ${arNum(s[id][count])} · ${pctFmt(s[id][pct])}`} />
-                  ))}
-                </div>
-              ) : <p className="text-xs text-faint">{t('reports.noData')}</p>}
-            </div>
-            {s[id].has && (
-              <p className="mt-1 flex justify-between gap-3 ps-8 text-xs tabular-nums text-body">
-                <bdi>{pctFmt(s[id].malePct)} · {arNum(s[id].male)}</bdi>
-                <bdi>{pctFmt(s[id].femalePct)} · {arNum(s[id].female)}</bdi>
-              </p>
-            )}
+      {ids.length > 1 && (
+        <div className="mb-4">
+          <SegmentedControl value={view} onChange={setView}
+            options={[{ value: 'each', label: t('comparison.genderEach') }, { value: 'all', label: t('comparison.genderAll') }]} />
+        </div>
+      )}
+      {all ? (
+        <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-2">
+          <div className="mx-auto w-full max-w-sm"><GenderPie g={combined} /></div>
+          <div className="min-w-0">
+            <p className="mb-2 text-xs font-medium text-muted">{t('comparison.genderIncluded', { n: arNum(included.length) })}</p>
+            <ul className="space-y-1.5 text-sm text-ink">
+              {included.map((id) => (
+                <li key={id} className="flex min-w-0 items-center gap-2">
+                  <SideBadge id={id} /><bdi className="truncate">{labels[id]}</bdi>
+                  <span className="ms-auto shrink-0 text-xs tabular-nums text-muted">
+                    <bdi>{s[id].has ? `${arNum(s[id].male ?? 0)} / ${arNum(s[id].female ?? 0)}` : t('reports.noData')}</bdi>
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
-        ))}
-      </div>
+        </div>
+      ) : (
+        <div className={`grid grid-cols-1 gap-3 ${ids.length > 1 ? 'sm:grid-cols-2' : ''} ${ids.length > 2 ? 'xl:grid-cols-3' : ''}`}>
+          {ids.map((id) => (
+            <div key={id} className="min-w-0 rounded-xl border border-subtle p-3">
+              <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink">
+                <SideBadge id={id} /><bdi className="truncate" title={labels[id]}>{labels[id]}</bdi>
+              </p>
+              <GenderPie g={s[id]} />
+            </div>
+          ))}
+        </div>
+      )}
     </Card>
   )
 }
@@ -697,9 +741,11 @@ export function Results({ results, peakOnly = false }) {
     const v = x.m.hourly[h].entries
     return unequal ? perDay(v, x.av.withData) : v
   }
-  const allHours = Array.from({ length: 24 }, (_, h) => ({ hour: h, ...pick(s, (x) => hourValue(x, h)) }))
-  const activeHours = allHours.filter((r) => ids.some((id) => r[id]))
-  const hourly = activeHours.length ? allHours.slice(activeHours[0].hour, activeHours[activeHours.length - 1].hour + 1) : []
+  const peaks = pick(s, (x) => {
+    const values = HOURS.map((h) => hourValue(x, h))
+    const top = peakHours(values)
+    return { values, hours: top, max: top.length ? values[top[0]] : null }
+  })
 
   // Second headline: the chosen hour (Hour vs Hour); for single days the peak hour, since per-day equals the total.
   const { hours } = results
@@ -738,9 +784,9 @@ export function Results({ results, peakOnly = false }) {
       </div>
 
       {peakOnly ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <HourStrip rows={hourly} s={s} labels={labels} perDayNote={unequal} className="lg:col-span-2" />
-          <Kpi title={t('comparison.peakEntries')} values={pick(s, (x) => x.peak?.entries ?? null)} labels={labels} detail={(id) => s[id].peak?.label} />
+        <div className="space-y-4">
+          <PeakHours s={s} labels={labels} peaks={peaks} perDayNote={unequal} />
+          <Kpi title={t('comparison.peakEntries')} values={pick(peaks, (p) => p.max)} labels={labels} detail={(id) => peakText(peaks[id].hours)} />
         </div>
       ) : <>
       <SectionTitle>{t('comparison.footfallOverview')}</SectionTitle>
@@ -774,10 +820,8 @@ export function Results({ results, peakOnly = false }) {
       )}
 
       <SectionTitle>{t('comparison.trafficInsights')}</SectionTitle>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <HourStrip rows={hourly} s={s} labels={labels} perDayNote={unequal} />
-        <GenderSplit s={s} labels={labels} />
-      </div>
+      <PeakHours s={s} labels={labels} peaks={peaks} perDayNote={unequal} />
+      <GenderSplit s={s} labels={labels} keys={results.keys} />
       {/* Age hidden: <AgeSplit s={s} /> */}
 
       <SectionTitle>{t('comparison.detailedMetrics')}</SectionTitle>
@@ -912,7 +956,7 @@ export function ZoneResults({ results }) {
         <HeadToHead title={A('regionVisitors')} values={v('visitors')} labels={labels} />
         <HeadToHead title={A('peakOccupancy')} values={v('peak_occupancy')} labels={labels} />
         <DwellRange z={z} labels={labels} />
-        <GenderSplit s={gender} labels={labels} />
+        <GenderSplit s={gender} labels={labels} keys={results.keys} />
       </div>
 
       <ul className="space-y-1 text-xs text-muted">
@@ -1089,6 +1133,7 @@ export default function Comparison({ token }) {
             kind: 'zone', a: row('a'), b: row('b'), start: resolved.a.start, end: resolved.a.end,
             labels: { a: sideLabel('a'), b: sideLabel('b') },
             identical: resolved.a.zoneKey === resolved.b.zoneKey,
+            keys: { a: resolved.a.zoneKey, b: resolved.b.zoneKey },
           },
         })
         setEditing(false)
@@ -1106,6 +1151,7 @@ export default function Comparison({ token }) {
           within: mode.scope === 'shared' ? scopeText(resolved.a) : null,
           hours: hourA == null ? null : { a: hourA, b: hourB },
           identical: new Set(ids.map((id) => JSON.stringify(bodies[id]))).size < ids.length,
+          keys: Object.fromEntries(ids.map((id) => [id, JSON.stringify(bodies[id])])),
         },
       })
       setEditing(false)

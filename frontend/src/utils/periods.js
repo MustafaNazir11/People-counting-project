@@ -50,6 +50,10 @@ export function resolvePeriod(periodType, p) {
     case 'quarter': return quarterBounds(p.quarterYear, p.quarter)
     case 'year':    return yearBounds(p.year)
     case 'custom':  return [p.customStart, p.customEnd]
+    // Rolling presets end today (Kuwait), as on Analytics.
+    case 'today':      return [kuwaitToday(), kuwaitToday()]
+    case 'last7days':  return [addDays(kuwaitToday(), -6), kuwaitToday()]
+    case 'last30days': return [addDays(kuwaitToday(), -29), kuwaitToday()]
     default:        return [kuwaitToday(), kuwaitToday()]
   }
 }

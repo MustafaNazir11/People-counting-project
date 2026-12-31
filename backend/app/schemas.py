@@ -36,6 +36,10 @@ class OrganizationStatusRequest(BaseModel):
     is_active: bool
 
 
+class OrganizationDeleteRequest(BaseModel):
+    confirm_name: str  # must equal the organization's name exactly
+
+
 class OrganizationLicenseRequest(BaseModel):
     license_start_date: date
     license_end_date: date

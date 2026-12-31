@@ -8,8 +8,9 @@ export default function Login({
   loading,
   subtitle = 'Sign in to your store dashboard',
   note = 'Authorized store managers and in-charges only.',
+  defaultEmail = '',
 }) {
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(defaultEmail)
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
 
@@ -56,6 +57,7 @@ export default function Login({
               <input
                 id="password"
                 type={showPassword ? 'text' : 'password'}
+                autoFocus={!!defaultEmail}
                 autoComplete="current-password"
                 required
                 value={password}

@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   Activity, ArrowRight, Ban, Building2, CalendarClock, ChevronRight, Cpu, LayoutDashboard, LogOut,
-  Plus, Power, RefreshCw, Store, Users,
+  Plus, Power, RefreshCw, Store, Trash2, Users,
 } from 'lucide-react'
 import Login from './Login'
 import { apiFetch, apiPost, apiSend, loginManager } from '../api'
-import { API, LICENSE, daysLeft, formatDate, initials, useAction, useLoad } from '../components/platform-admin/admin'
+import { API, LICENSE, daysLeft, formatDate, initials, toast, useAction, useLoad } from '../components/platform-admin/admin'
 import OrgDetail from '../components/platform-admin/OrgDetail'
 import {
   Alert, Badge, Card, ConfirmDialog, EmptyState, Field, Menu, MetricCard, Modal, ModalBody, ModalFooter, PageHeader,
-  SearchInput, SkeletonRows, Table, Toaster, btn, btnSecondary, inputCls, selectCls, td,
+  SearchInput, SkeletonRows, Table, Toaster, btn, btnDanger, btnSecondary, inputCls, selectCls, td,
 } from '../components/platform-admin/ui'
 
 // Own storage keys so a platform-admin session never mixes with a store user's session.
 const TOKEN_KEY = 'platform_admin_token'
+const EMAIL_KEY = 'platform_admin_email'
+
+// Re-authentication: arriving at this page through Back/Forward always asks for the password again.
+const cameBack = () => performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
 
 const NAV = [
   { id: 'overview', label: 'Platform overview', icon: LayoutDashboard },
@@ -22,22 +26,36 @@ const NAV = [
 ]
 
 export default function PlatformAdmin() {
-  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY))
+  const [token, setToken] = useState(() => {
+    if (cameBack()) sessionStorage.removeItem(TOKEN_KEY)
+    return sessionStorage.getItem(TOKEN_KEY)
+  })
+  const savedEmail = sessionStorage.getItem(EMAIL_KEY) ?? ''
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [view, setView] = useState('orgs')
   // Selected organization lives here so the sidebar can return to the list and the overview can open one.
   const [selected, setSelected] = useState(null)
 
-  const logout = useCallback(() => {
+  // Lock keeps the email and the open view; only the token is dropped.
+  const lock = useCallback(() => {
     sessionStorage.removeItem(TOKEN_KEY)
     setToken(null)
   }, [])
+  const logout = useCallback(() => {
+    sessionStorage.removeItem(EMAIL_KEY)
+    lock()
+  }, [lock])
 
   useEffect(() => {
-    window.addEventListener('auth:expired', logout)
-    return () => window.removeEventListener('auth:expired', logout)
-  }, [logout])
+    const onShow = (e) => { if (e.persisted) lock() } // page restored from the back/forward cache
+    window.addEventListener('auth:expired', lock)
+    window.addEventListener('pageshow', onShow)
+    return () => {
+      window.removeEventListener('auth:expired', lock)
+      window.removeEventListener('pageshow', onShow)
+    }
+  }, [lock])
 
   async function handleLogin({ email, password }) {
     setLoading(true)
@@ -45,6 +63,7 @@ export default function PlatformAdmin() {
     try {
       const data = await loginManager(email, password, `${API}/login`)
       sessionStorage.setItem(TOKEN_KEY, data.access_token)
+      sessionStorage.setItem(EMAIL_KEY, email)
       setToken(data.access_token)
     } catch (e) {
       setError(e instanceof TypeError ? 'Cannot reach the server.' : e.message)
@@ -59,8 +78,9 @@ export default function PlatformAdmin() {
         onLogin={handleLogin}
         error={error}
         loading={loading}
-        subtitle="Platform administration"
+        subtitle={savedEmail ? 'Enter your password to continue' : 'Platform administration'}
         note="Platform administrators only."
+        defaultEmail={savedEmail}
       />
     )
   }
@@ -208,6 +228,52 @@ function Overview({ token, onOpen, onNavigate }) {
   )
 }
 
+// Typing the exact name is the second confirmation; the backend checks it again.
+function DeleteOrgDialog({ token, org, onClose, onDeleted }) {
+  const [name, setName] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const close = () => { setName(''); setError(''); onClose() }
+  async function submit(e) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await apiSend('DELETE', `${API}/organizations/${org.id}`, token, { confirm_name: name })
+      toast(`${org.name} permanently deleted`)
+      close()
+      onDeleted()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal open={!!org} onClose={close} title={`Delete ${org?.name ?? ''} permanently?`} size="max-w-md">
+      <form onSubmit={submit}>
+        <ModalBody>
+          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            This cannot be undone. It deletes the organization, all of its stores, admins and users, every sensor
+            connected to it, and all of their footfall readings and daily aggregates. Other organizations are not affected.
+            To keep the data, suspend the organization instead.
+          </div>
+          {error && <Alert>{error}</Alert>}
+          <Field label={<>Type <span className="font-mono font-semibold">{org?.name}</span> to confirm</>}>
+            <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" autoFocus />
+          </Field>
+        </ModalBody>
+        <ModalFooter>
+          <button type="button" className={btnSecondary} onClick={close} disabled={busy}>Cancel</button>
+          <button type="submit" className={btnDanger} disabled={busy || name !== org?.name}>
+            {busy ? 'Deleting…' : 'Delete permanently'}
+          </button>
+        </ModalFooter>
+      </form>
+    </Modal>
+  )
+}
+
 const FILTERS = {
   all: { label: 'All organizations', test: () => true },
   active: { label: 'Active', test: (o) => o.is_active },
@@ -222,6 +288,7 @@ function Organizations({ token, selected, onSelect }) {
   const [filter, setFilter] = useState('all')
   const [adding, setAdding] = useState(false)
   const [confirm, setConfirm] = useState(null)
+  const [deleting, setDeleting] = useState(null)
   const orgs = data?.organizations
   const org = orgs?.find((o) => o.id === selected?.id)
   const rows = orgs?.filter((o) => FILTERS[filter].test(o) && (!query || o.name.toLowerCase().includes(query.toLowerCase())))
@@ -242,6 +309,7 @@ function Organizations({ token, selected, onSelect }) {
   const dialogs = (
     <>
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
+      <DeleteOrgDialog token={token} org={deleting} onClose={() => setDeleting(null)} onDeleted={() => { onSelect(null); reload() }} />
       <Modal open={adding} onClose={() => setAdding(false)} title="Add organization" description="Create a client organization. You can add its license, stores and users next.">
         <AddOrgForm token={token} reload={reload} onClose={() => setAdding(false)} onCreated={(id) => open(id)} />
       </Modal>
@@ -252,7 +320,7 @@ function Organizations({ token, selected, onSelect }) {
     return (
       <>
         {error && <div className="mb-4"><Alert>{error}</Alert></div>}
-        <OrgDetail key={org.id} token={token} org={org} initialTab={selected.tab} reloadOrgs={reload} onBack={() => onSelect(null)} onToggleStatus={toggleStatus} />
+        <OrgDetail key={org.id} token={token} org={org} initialTab={selected.tab} reloadOrgs={reload} onBack={() => onSelect(null)} onToggleStatus={toggleStatus} onDelete={setDeleting} />
         {dialogs}
       </>
     )
@@ -336,6 +404,7 @@ function Organizations({ token, selected, onSelect }) {
                         o.is_active
                           ? { label: 'Suspend organization', icon: Ban, danger: true, divider: true, onSelect: () => toggleStatus(o) }
                           : { label: 'Activate organization', icon: Power, divider: true, onSelect: () => toggleStatus(o) },
+                        { label: 'Delete permanently', icon: Trash2, danger: true, onSelect: () => setDeleting(o) },
                       ]}
                     />
                   </td>

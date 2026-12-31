@@ -15,7 +15,7 @@ import {
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 const matches = (q, ...fields) => !q || fields.some((f) => f?.toLowerCase().includes(q.toLowerCase()))
 
-export default function OrgDetail({ token, org, initialTab = 'overview', reloadOrgs, onBack, onToggleStatus }) {
+export default function OrgDetail({ token, org, initialTab = 'overview', reloadOrgs, onBack, onToggleStatus, onDelete }) {
   const [tab, setTab] = useState(initialTab)
   const [storeId, setStoreId] = useState(null)
   const [editingLicense, setEditingLicense] = useState(false)
@@ -76,6 +76,7 @@ export default function OrgDetail({ token, org, initialTab = 'overview', reloadO
                 org.is_active
                   ? { label: 'Suspend organization', icon: Ban, danger: true, divider: true, onSelect: () => onToggleStatus(org) }
                   : { label: 'Activate organization', icon: Power, divider: true, onSelect: () => onToggleStatus(org) },
+                { label: 'Delete permanently', icon: Trash2, danger: true, onSelect: () => onDelete(org) },
               ]}
             />
           </div>

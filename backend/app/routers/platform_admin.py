@@ -4,6 +4,7 @@ from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from datetime import datetime, timezone
+import logging
 import time
 from zoneinfo import ZoneInfo
 from app.routers.account import license_status, stage_admin_audit, store_ids_by_user
@@ -30,6 +31,25 @@ router = APIRouter(
     prefix="/platform-admin",
     tags=["Platform Admin"],
 )
+
+logger = logging.getLogger(__name__)
+
+# Deletes every row an organization owns, children first. sensor_line_readings, sensor_region_readings,
+# daily_footfall_aggregates and user_store_access have no ON DELETE CASCADE; credentials, device info,
+# configurations, occupancy, report_events and activity_logs cascade from their parents.
+_ORG_SENSORS = "SELECT s.id FROM sensors s JOIN stores st ON st.id = s.store_id WHERE st.organization_id = :org"
+_ORG_PURGE = [
+    f"DELETE FROM daily_footfall_aggregates WHERE sensor_id IN ({_ORG_SENSORS})",
+    f"DELETE FROM sensor_line_readings WHERE sensor_id IN ({_ORG_SENSORS})",
+    f"DELETE FROM sensor_region_readings WHERE sensor_id IN ({_ORG_SENSORS})",
+    "DELETE FROM sensors WHERE store_id IN (SELECT id FROM stores WHERE organization_id = :org)",
+    "DELETE FROM user_store_access WHERE user_id IN (SELECT id FROM users WHERE organization_id = :org) "
+    "OR store_id IN (SELECT id FROM stores WHERE organization_id = :org)",
+    "DELETE FROM users WHERE organization_id = :org",
+    "DELETE FROM stores WHERE organization_id = :org",
+    "DELETE FROM organizations WHERE id = :org",
+]
+
 
 def _iso(value):
     return value.isoformat() if value else None
@@ -318,6 +338,35 @@ async def update_organization_status(
                 ),
             },
         }
+
+@router.delete("/organizations/{organization_id}", status_code=204)
+async def delete_organization(
+    organization_id: int,
+    data: OrganizationDeleteRequest,
+    admin: dict = Depends(get_current_platform_admin),
+):
+    """Permanently delete an organization and all of its stores, users, sensors and footfall data."""
+    async with AsyncSessionLocal() as db:
+        organization = await db.get(Organization, organization_id)
+        if organization is None:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        if data.confirm_name != organization.name:
+            raise HTTPException(status_code=422, detail="Confirmation name does not match the organization name")
+
+        name = organization.name
+        db.expunge(organization)
+        try:  # one transaction: a failure part-way leaves everything in place
+            for sql in _ORG_PURGE:
+                await db.execute(text(sql), {"org": organization_id})
+            await db.commit()
+        except IntegrityError:
+            # e.g. the aggregation job wrote a new aggregate row for one of these sensors mid-delete
+            await db.rollback()
+            raise HTTPException(status_code=409, detail="Organization data changed during deletion. Try again.")
+
+    # The org's activity_logs are deleted with it, so the audit trail for this goes to the server log.
+    logger.warning("Platform admin %s permanently deleted organization %s (%r)", admin["id"], organization_id, name)
+
 
 @router.patch("/organizations/{organization_id}/license")
 async def update_organization_license(

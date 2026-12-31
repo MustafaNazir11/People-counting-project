@@ -297,3 +297,47 @@ async def test_migration_file_is_a_no_op_on_a_fresh_create_all_schema(seeded):
         await conn.close()
     async with sessions() as s:
         assert (await s.get(Store, ids["A3"])).country_code == "IN"  # backfill touched only NULLs
+
+
+@integration
+@pytest.mark.asyncio
+async def test_delete_organization_removes_only_its_data(admin_api):
+    sessions, ids = admin_api
+    from app.schemas import OrganizationDeleteRequest
+    from app.models import Sensor
+    reading = """INSERT INTO sensor_line_readings (sensor_id, line_id, line_name, line_uuid, individuals_in,
+        individuals_out, male_in, male_out, female_in, female_out, group_in, group_out, children_in, children_out,
+        age_dist, recorded_at, received_at, is_correction, source_event_id)
+        VALUES (:s, 1, 'Door', 'l1', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, ARRAY[0,0,0,0,0,0,0,0], now(), now(), false, 'e1')"""
+    async with sessions() as s:
+        statements = (Path(__file__).resolve().parent.parent / "migrations" / "0012_daily_footfall_aggregates.sql").read_text()
+        for stmt in statements.split(";"):
+            if stmt.strip():
+                await s.execute(text(stmt))
+        sa, sb = Sensor(store_id=ids["A1"], serial_number="SA", name="SA"), Sensor(store_id=ids["B1"], serial_number="SB", name="SB")
+        s.add_all([sa, sb])
+        await s.flush()
+        for sid in (sa.id, sb.id):
+            await s.execute(text(reading), {"s": sid})
+            await s.execute(text("INSERT INTO daily_footfall_aggregates (sensor_id, line_uuid, local_date, line_id, line_name) "
+                                 "VALUES (:s, 'l1', CURRENT_DATE, 1, 'Door')"), {"s": sid})
+        await s.commit()
+        sa_id, sb_id = sa.id, sb.id
+
+    with pytest.raises(HTTPException) as exc:
+        await platform_admin.delete_organization(ids["org_a"], OrganizationDeleteRequest(confirm_name="a"), ADMIN)
+    assert exc.value.status_code == 422
+
+    await platform_admin.delete_organization(ids["org_a"], OrganizationDeleteRequest(confirm_name="A"), ADMIN)
+
+    async with sessions() as s:
+        count = lambda sql: s.execute(text(sql))  # noqa: E731
+        for table, col in [("daily_footfall_aggregates", "sensor_id"), ("sensor_line_readings", "sensor_id"),
+                           ("sensors", "id")]:
+            left = (await count(f"SELECT array_agg({col} ORDER BY {col}) FROM {table}")).scalar()
+            assert set(left) == {sb_id}, table
+        assert (await count("SELECT array_agg(name) FROM organizations")).scalar() == ["B"]
+        assert sorted((await count("SELECT array_agg(name) FROM users")).scalar()) == ["b_admin", "b_user"]
+        assert (await count("SELECT array_agg(name) FROM stores")).scalar() == ["B1"]
+        assert (await count("SELECT count(*) FROM user_store_access")).scalar() == 1
+        assert sa_id != sb_id

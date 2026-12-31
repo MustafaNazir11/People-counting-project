@@ -5,8 +5,9 @@ import {
 } from 'lucide-react'
 import Login from './Login'
 import { apiFetch, apiPost, apiSend, loginManager } from '../api'
-import { API, LICENSE, daysLeft, formatDate, initials, toast, useAction, useLoad } from '../components/platform-admin/admin'
+import { API, initials, toast, useAction, useLoad } from '../components/platform-admin/admin'
 import OrgDetail from '../components/platform-admin/OrgDetail'
+import LicenseRequests from '../components/platform-admin/SensorLicenses'
 import {
   Alert, Badge, Card, ConfirmDialog, EmptyState, Field, Menu, MetricCard, Modal, ModalBody, ModalFooter, PageHeader,
   SearchInput, SkeletonRows, Table, Toaster, btn, btnDanger, btnSecondary, inputCls, selectCls, td,
@@ -22,6 +23,7 @@ const cameBack = () => performance.getEntriesByType('navigation')[0]?.type === '
 const NAV = [
   { id: 'overview', label: 'Platform overview', icon: LayoutDashboard },
   { id: 'orgs', label: 'Organizations', icon: Building2 },
+  { id: 'licenses', label: 'Licenses', icon: CalendarClock },
   { id: 'health', label: 'System health', icon: Activity },
 ]
 
@@ -36,6 +38,7 @@ export default function PlatformAdmin() {
   const [view, setView] = useState('orgs')
   // Selected organization lives here so the sidebar can return to the list and the overview can open one.
   const [selected, setSelected] = useState(null)
+  const [requestsVersion, setRequestsVersion] = useState(0) // bumped when a license request is resolved
 
   // Lock keeps the email and the open view; only the token is dropped.
   const lock = useCallback(() => {
@@ -90,11 +93,12 @@ export default function PlatformAdmin() {
 
   return (
     <div className="admin-theme flex min-h-dvh flex-col bg-canvas text-ink md:flex-row">
-      <Sidebar token={token} view={view} onNavigate={go} onLogout={logout} />
+      <Sidebar token={token} view={view} requestsVersion={requestsVersion} onNavigate={go} onLogout={logout} />
       <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 md:px-10 md:py-8">
         <div className="mx-auto max-w-7xl">
           {view === 'overview' && <Overview token={token} onOpen={openOrg} onNavigate={go} />}
           {view === 'orgs' && <Organizations token={token} selected={selected} onSelect={setSelected} />}
+          {view === 'licenses' && <LicenseRequests token={token} onChange={() => setRequestsVersion((v) => v + 1)} />}
           {view === 'health' && <Health token={token} />}
         </div>
       </main>
@@ -103,9 +107,12 @@ export default function PlatformAdmin() {
   )
 }
 
-function Sidebar({ token, view, onNavigate, onLogout }) {
+function Sidebar({ token, view, requestsVersion, onNavigate, onLogout }) {
   const [me, setMe] = useState(null)
+  const [waiting, setWaiting] = useState(0)
   useEffect(() => { apiFetch(`${API}/me`, token).then(setMe, () => {}) }, [token])
+  // The count is a hint; the Licenses page reports its own load errors.
+  useEffect(() => { apiFetch(`${API}/license-requests`, token).then((d) => setWaiting(d.requests.length), () => {}) }, [token, view, requestsVersion])
 
   return (
     <aside className="flex shrink-0 flex-col bg-navy text-white md:sticky md:top-0 md:h-dvh md:w-60">
@@ -139,6 +146,7 @@ function Sidebar({ token, view, onNavigate, onLogout }) {
             >
               <Icon size={17} strokeWidth={1.75} className={active ? 'text-gold' : 'text-white/45'} aria-hidden="true" />
               {label}
+              {id === 'licenses' && waiting > 0 && <span className="ms-auto rounded-full bg-gold px-1.5 text-xs font-semibold tabular-nums text-navy" aria-label={`${waiting} requests waiting`}>{waiting}</span>}
             </button>
           )
         })}
@@ -164,13 +172,12 @@ function Sidebar({ token, view, onNavigate, onLogout }) {
 }
 
 const sum = (orgs, key) => orgs?.reduce((n, o) => n + (o[key] ?? 0), 0)
-const needsAttention = (o) => !o.is_active || o.license_status !== 'active'
 
 function Overview({ token, onOpen, onNavigate }) {
   const [data, , error] = useLoad(`${API}/organizations`, token)
   const [health] = useLoad(`${API}/system-health`, token)
   const orgs = data?.organizations
-  const attention = orgs?.filter(needsAttention)
+  const suspended = orgs?.filter((o) => !o.is_active)
   const checks = health?.checks
   const healthRows = checks && [
     ['Database', checks.database.ok],
@@ -180,7 +187,7 @@ function Overview({ token, onOpen, onNavigate }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Platform overview" description="Organizations, licenses and infrastructure at a glance." />
+      <PageHeader title="Platform overview" description="Organizations and infrastructure at a glance." />
       <Alert>{error}</Alert>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard icon={Building2} label="Organizations" value={orgs?.length} hint={orgs && `${orgs.filter((o) => o.is_active).length} active · ${orgs.filter((o) => !o.is_active).length} suspended`} />
@@ -190,20 +197,18 @@ function Overview({ token, onOpen, onNavigate }) {
       </div>
 
       <div className="grid items-start gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2" title="Needs attention" description="Suspended organizations and licenses that are expiring, expired or not set.">
-          {attention?.length === 0 ? (
-            <EmptyState icon={CalendarClock} title="All clear" description="Every organization is active with a valid license." />
+        <Card className="lg:col-span-2" title="Suspended organizations" description="Their users cannot sign in until the organization is activated again.">
+          {suspended?.length === 0 ? (
+            <EmptyState icon={CalendarClock} title="All clear" description="Every organization is active." />
           ) : (
             <ul className="divide-y divide-line">
-              {!attention && <li className="px-5 py-4"><div className="h-4 w-1/2 rounded bg-sand motion-safe:animate-pulse" /></li>}
-              {attention?.map((o) => {
-                const license = LICENSE[o.license_status] ?? LICENSE.none
+              {!suspended && <li className="px-5 py-4"><div className="h-4 w-1/2 rounded bg-sand motion-safe:animate-pulse" /></li>}
+              {suspended?.map((o) => {
                 return (
                   <li key={o.id}>
                     <button onClick={() => onOpen(o.id)} className="flex w-full items-center gap-3 px-5 py-3 text-start text-sm transition-colors hover:bg-subtle">
                       <span className="flex-1 truncate font-medium text-ink">{o.name}</span>
-                      {!o.is_active && <Badge tone="danger">Suspended</Badge>}
-                      {o.license_status !== 'active' && <Badge tone={license.tone} dot={false}>License: {license.label.toLowerCase()}</Badge>}
+                      <Badge tone="danger">Suspended</Badge>
                       <ChevronRight size={15} className="text-faint" aria-hidden="true" />
                     </button>
                   </li>
@@ -278,7 +283,6 @@ const FILTERS = {
   all: { label: 'All organizations', test: () => true },
   active: { label: 'Active', test: (o) => o.is_active },
   suspended: { label: 'Suspended', test: (o) => !o.is_active },
-  license: { label: 'License needs attention', test: (o) => o.license_status !== 'active' },
 }
 
 function Organizations({ token, selected, onSelect }) {
@@ -310,7 +314,7 @@ function Organizations({ token, selected, onSelect }) {
     <>
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
       <DeleteOrgDialog token={token} org={deleting} onClose={() => setDeleting(null)} onDeleted={() => { onSelect(null); reload() }} />
-      <Modal open={adding} onClose={() => setAdding(false)} title="Add organization" description="Create a client organization. You can add its license, stores and users next.">
+      <Modal open={adding} onClose={() => setAdding(false)} title="Add organization" description="Create a client organization. You can add its stores and users next.">
         <AddOrgForm token={token} reload={reload} onClose={() => setAdding(false)} onCreated={(id) => open(id)} />
       </Modal>
     </>
@@ -330,7 +334,7 @@ function Organizations({ token, selected, onSelect }) {
     <div className="space-y-6">
       <PageHeader
         title="Organizations"
-        description="Manage organizations, licenses, stores, sensors, and access."
+        description="Manage organizations, stores, sensors, and access."
         actions={<button className={btn} onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" /> Add organization</button>}
       />
       <Alert>{loadError || error}</Alert>
@@ -360,14 +364,11 @@ function Organizations({ token, selected, onSelect }) {
               { label: 'Stores', align: 'end', className: 'hidden md:table-cell' },
               { label: 'Sensors', align: 'end', className: 'hidden md:table-cell' },
               { label: 'Users', align: 'end', className: 'hidden md:table-cell' },
-              'License',
               { label: <span className="sr-only">Actions</span>, className: 'w-12' },
             ]}
           >
-            {!orgs && !loadError && <SkeletonRows cols={7} />}
+            {!orgs && !loadError && <SkeletonRows cols={6} />}
             {rows?.map((o) => {
-              const license = LICENSE[o.license_status] ?? LICENSE.none
-              const left = daysLeft(o.license_end_date)
               const num = `${td} hidden text-end tabular-nums text-body md:table-cell`
               return (
                 <tr key={o.id} className="cursor-pointer transition-colors hover:bg-subtle" onClick={() => open(o.id)}>
@@ -384,16 +385,6 @@ function Organizations({ token, selected, onSelect }) {
                   <td className={num}>{o.store_count}</td>
                   <td className={num}>{o.sensor_count}</td>
                   <td className={num}>{o.user_count}</td>
-                  <td className={td}>
-                    <div className="flex flex-col items-start gap-1">
-                      <Badge tone={license.tone} dot={false}>{license.label}</Badge>
-                      {o.license_end_date && (
-                        <span className="whitespace-nowrap text-xs text-muted" title={left >= 0 ? `${left} days remaining` : undefined}>
-                          {left >= 0 ? 'Expires' : 'Expired'} {formatDate(o.license_end_date)}
-                        </span>
-                      )}
-                    </div>
-                  </td>
                   <td className={`${td} text-end`}>
                     <Menu
                       label={`Actions for ${o.name}`}
@@ -412,7 +403,7 @@ function Organizations({ token, selected, onSelect }) {
               )
             })}
             {rows?.length === 0 && orgs.length > 0 && (
-              <tr><td colSpan={7} className="px-4 py-12 text-center text-sm text-muted">No organizations match your search or filter.</td></tr>
+              <tr><td colSpan={6} className="px-4 py-12 text-center text-sm text-muted">No organizations match your search or filter.</td></tr>
             )}
           </Table>
         )}

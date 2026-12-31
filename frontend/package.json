@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --test src/utils/hierarchy.test.js src/utils/compare.test.js"
+    "test": "node --test src/utils/hierarchy.test.js src/utils/compare.test.js src/utils/orgOverview.test.js src/utils/mapViewport.test.js src/utils/sensorOperation.test.js"
   },
   "dependencies": {
     "i18next": "^27.0.1",

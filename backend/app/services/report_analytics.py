@@ -100,12 +100,10 @@ def _window(start: date, end: date, T=R):
 
 
 def _store_access(user: dict):
-    """Same rule as GET /sensors/vs125/readings."""
-    conds = [
-        Store.organization_id == user["organization_id"],
-        Store.is_active.is_(True),
-    ]
+    """Stores a user may see. Org admins keep inactive ones, so closing a store does not erase its history."""
+    conds = [Store.organization_id == user["organization_id"]]
     if user["role"] != "org_admin":
+        conds.append(Store.is_active.is_(True))
         conds.append(
             Store.id.in_(
                 select(UserStoreAccess.store_id).where(
@@ -136,7 +134,7 @@ async def accessible_lines(
     db: AsyncSession, user: dict, store_ids=(), sensor_ids=()
 ) -> list[dict]:
     await _require_accessible(db, user, store_ids, sensor_ids)
-    conds = [*_store_access(user), Sensor.is_enabled.is_(True), _VALID]
+    conds = [*_store_access(user), _VALID]  # disabled sensors keep their history
     if store_ids:
         conds.append(Store.id.in_(store_ids))
     if sensor_ids:
@@ -297,7 +295,9 @@ async def build_report(
     if end < start:
         raise HTTPException(status_code=400, detail="end_date must be on or after start_date")
 
-    lines = filter_lines(await accessible_lines(db, user, store_ids, sensor_ids), line_uuids, line_keys)
+    # Named lines need only their own sensors' history scanned, not the whole organization's.
+    scan = sensor_ids or list({sensor_id for sensor_id, _ in line_keys})
+    lines = filter_lines(await accessible_lines(db, user, store_ids, scan), line_uuids, line_keys)
     if len(lines) > MAX_LINES:
         raise HTTPException(status_code=400, detail=f"Select at most {MAX_LINES} counting lines")
 
@@ -439,7 +439,7 @@ _Z_PERIODIC = Z.report_type == "periodic"
 
 async def accessible_zones(db: AsyncSession, user: dict, store_ids=(), sensor_ids=()) -> list[dict]:
     await _require_accessible(db, user, store_ids, sensor_ids)
-    conds = [*_store_access(user), Sensor.is_enabled.is_(True)]
+    conds = [*_store_access(user)]
     if store_ids:
         conds.append(Store.id.in_(store_ids))
     if sensor_ids:

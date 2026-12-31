@@ -1,7 +1,6 @@
 """Audit trail for platform-admin changes and failed logins (no database: a fake session records writes)."""
 import asyncio
 import json
-from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +11,7 @@ from app.models import ActivityLog, Organization, Sensor, Store, User
 from app.routers import account, auth, platform_admin
 from app.schemas import (
     ManagerCreateRequest, ManagerPasswordRequest, ManagerStatusRequest, OrganizationCreateRequest,
-    OrganizationLicenseRequest, OrganizationStatusRequest, SensorCreateRequest, SensorStatusRequest,
+    OrganizationStatusRequest, SensorCreateRequest, SensorStatusRequest,
     SensorUpdateRequest, StoreCreateRequest, StoreStatusRequest,
 )
 
@@ -89,8 +88,7 @@ def run(session, monkeypatch, coro_fn, *args):
 
 
 def org(id=1, active=True):
-    return Organization(id=id, name="Acme", is_active=active,
-                        license_start_date=date(2026, 1, 1), license_end_date=date(2026, 12, 31))
+    return Organization(id=id, name="Acme", is_active=active)
 
 
 def store(id=10, org_id=1, active=True):
@@ -131,17 +129,11 @@ def test_organization_create(monkeypatch):
     assert e.organization_id == e.details["resource_id"] and e.details["name"] == "Acme"
 
 
-def test_organization_status_and_license(monkeypatch):
+def test_organization_status(monkeypatch):
     s = FakeSession([org()])
     run(s, monkeypatch, platform_admin.update_organization_status, 1, OrganizationStatusRequest(is_active=False), ADMIN)
     e = only_entry(s, "organization_status")
     assert e.organization_id == 1 and e.details["is_active"] == {"from": True, "to": False}
-
-    s = FakeSession([org()])
-    run(s, monkeypatch, platform_admin.update_organization_license, 1,
-        OrganizationLicenseRequest(license_start_date="2026-01-01", license_end_date="2027-06-30"), ADMIN)
-    e = only_entry(s, "organization_license")
-    assert e.details["license_end_date"] == {"from": "2026-12-31", "to": "2027-06-30"}
 
 
 def test_store_create_and_status(monkeypatch):

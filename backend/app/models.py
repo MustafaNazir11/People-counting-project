@@ -15,6 +15,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     CHAR,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -86,9 +87,9 @@ class Organization(Base):
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
     )
-    # Both null = no license configured.
-    license_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    license_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # The distributor that supplies our software to this organization and relays its renewals; null = not recorded.
+    service_provider_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    service_provider_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class User(Base):
@@ -114,6 +115,10 @@ class User(Base):
     )
     designation: Mapped[str | None] = mapped_column(
         String(120), nullable=True
+    )
+    # Pages an org admin switched off for this store user (see auth.dependencies.FEATURES); empty = all pages.
+    disabled_features: Mapped[list[str]] = mapped_column(
+        ARRAY(String(30)), nullable=False, default=list, server_default="{}"
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now
@@ -206,6 +211,10 @@ class Sensor(Base):
         DateTime(timezone=True), nullable=True
     )
 
+    # Both null = no license set. See account.activation_state for what a missing or expired license blocks.
+    license_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    license_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now
     )
@@ -213,6 +222,27 @@ class Sensor(Base):
     # Target of the credentials' (sensor_id, serial_number) foreign key.
     __table_args__ = (
         UniqueConstraint("id", "serial_number", name="uq_sensors_id_serial_number"),
+    )
+
+
+class LicenseRequest(Base):
+    """An org admin's request to renew one sensor's license, resolved by the platform admin."""
+    __tablename__ = "license_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sensor_id: Mapped[int] = mapped_column(ForeignKey("sensors.id", ondelete="CASCADE"), nullable=False)
+    requested_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # Kept identical to migrations/0020_sensor_licenses_user_features.sql.
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'approved', 'declined')", name="ck_license_request_status"),
+        Index("ix_license_requests_sensor", "sensor_id", "id"),
+        Index("uq_license_request_pending", "sensor_id", unique=True, postgresql_where=text("status = 'pending'")),
     )
 
 

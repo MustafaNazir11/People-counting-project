@@ -10,6 +10,9 @@ from app.models import User, Organization
 
 router = APIRouter()
 
+# Pages an org admin can switch off per store user. Overview, Stores and Profile are always available.
+FEATURES = ("Analytics", "Comparison", "Reports", "Events", "Sensors")
+
 oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl="/auth/login"
 )
@@ -87,7 +90,22 @@ async def get_current_user(
             "id": user.id,
             "role": user.role,
             "organization_id": user.organization_id,
+            # Org admins manage this setting, so it never applies to them.
+            "disabled_features": [] if user.role == "org_admin" else user.disabled_features,
         }
+
+
+def require_feature(*features: str):
+    """get_current_user, refused when every page that uses the endpoint is switched off for this user."""
+    async def check(current_user: dict = Depends(get_current_user)) -> dict:
+        disabled = current_user.get("disabled_features", ())
+        if all(feature in disabled for feature in features):
+            raise HTTPException(
+                status_code=403,
+                detail="Your organization admin has turned off this page for your account",
+            )
+        return current_user
+    return check
 
 
 @router.get("/protected")

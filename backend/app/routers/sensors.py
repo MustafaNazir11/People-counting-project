@@ -2,24 +2,28 @@
 import logging
 import os
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from sqlalchemy import desc, select, update
+from sqlalchemy import desc, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from app.database import AsyncSessionLocal
 from app.models import (
+    LicenseRequest,
     Sensor,
     SensorConfiguration,
     SensorDeviceInfo,
     SensorLineReading,
     Store,
 )
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_current_user, require_feature
+from app.routers.account import activation_state, license_status, log_activity
 # One access rule for pickers, details and reports (org_admin sees the whole org).
-from app.services.report_analytics import _store_access
+from app.services.report_analytics import REPORT_TIMEZONE, _store_access
 
 
 router = APIRouter()
@@ -151,31 +155,77 @@ async def get_sensors(
     current_user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    # Newest visitor count per sensor; served by ix_vs125_sensor_recorded.
+    last_reading = (
+        select(func.max(SensorLineReading.recorded_at))
+        .where(SensorLineReading.sensor_id == Sensor.id, SensorLineReading.is_correction.is_not(True))
+        .correlate(Sensor)
+        .scalar_subquery()
+    )
+    last_request = (
+        select(LicenseRequest.status).where(LicenseRequest.sensor_id == Sensor.id)
+        .order_by(LicenseRequest.id.desc()).limit(1).correlate(Sensor).scalar_subquery()
+    )
     result = await db.execute(
-        select(Sensor)
+        select(Sensor, last_reading, last_request)
         .join(Store, Sensor.store_id == Store.id)
         .where(*_store_access(current_user))
         .order_by(Sensor.id)
     )
 
-    sensors = result.scalars().all()
-
     now = datetime.now(timezone.utc)
+    today = now.astimezone(ZoneInfo(REPORT_TIMEZONE)).date()
     return [
         {
             "id": sensor.id,
             "name": sensor.name,
             "store_id": sensor.store_id,
             "status": compute_effective_status(sensor.last_seen_at, now),
+            "is_enabled": sensor.is_enabled,
+            # Two different facts: the device's last contact, and its last visitor count.
+            "last_seen_at": sensor.last_seen_at.isoformat() if sensor.last_seen_at else None,
+            "last_reading_at": last_reading_at.isoformat() if last_reading_at else None,
+            "license_end_date": sensor.license_end_date,
+            "license_status": license_status(sensor.license_start_date, sensor.license_end_date, today),
+            "activation": activation_state(sensor.is_enabled, license_status(
+                sensor.license_start_date, sensor.license_end_date, today)),
+            "serial_number": sensor.serial_number,
+            "model": sensor.model,
+            "firmware_version": sensor.firmware_version,
+            "ip_address": sensor.ip_address,
+            "license_request": request_status,  # the newest renewal request: pending, approved, declined or null
         }
-        for sensor in sensors
+        for sensor, last_reading_at, request_status in result.all()
     ]
+
+
+@router.post("/{sensor_id}/license-request", status_code=201)
+async def request_license_renewal(
+    sensor_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Ask the platform admin to renew this sensor's license."""
+    if current_user["role"] != "org_admin":
+        raise HTTPException(status_code=403, detail="Only organization admins can request a license renewal")
+    sensor = await get_accessible_sensor(sensor_id, current_user, db)
+    name = sensor.name
+    db.add(LicenseRequest(sensor_id=sensor_id, requested_by=current_user["id"]))
+    try:  # uq_license_request_pending also settles two requests sent at once
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="A renewal request for this sensor is already pending")
+    # Commits the request and its audit row together.
+    await log_activity(db, current_user, "license_request",
+                       {"resource_type": "sensor", "resource_id": sensor_id, "name": name})
+    return {"sensor_id": sensor_id, "license_request": "pending"}
 
 
 @router.get("/{sensor_id}/details")
 async def get_sensor_details(
     sensor_id: int,
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_feature("Sensors")),
     db: AsyncSession = Depends(get_db),
 ):
     sensor = await get_accessible_sensor(

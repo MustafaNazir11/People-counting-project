@@ -13,8 +13,9 @@ import {
 } from 'lucide-react'
 import LanguageToggle from './LanguageToggle'
 
-export default function Sidebar({ activePage, setActivePage, role }) {
+export default function Sidebar({ activePage, setActivePage, role, disabled = [] }) {
   const { t } = useTranslation()
+  const isOrgAdmin = role === 'org_admin'
 
   const navigation = [
     { label: 'Overview',       labelKey: 'common.overview',      icon: LayoutDashboard },
@@ -25,9 +26,9 @@ export default function Sidebar({ activePage, setActivePage, role }) {
     { label: 'Reports',        labelKey: 'common.reports',       icon: FileText },
     { label: 'Events',         labelKey: 'common.events',        icon: CalendarDays },
     // Display only; GET /account/directory enforces org_admin on the server.
-    ...(role === 'org_admin' ? [{ label: 'Team', labelKey: 'common.team', icon: UsersRound }] : []),
+    ...(isOrgAdmin ? [{ label: 'Team', labelKey: 'common.team', icon: UsersRound }] : []),
     { label: 'Profile',        labelKey: 'common.profile',       icon: UserRound },
-  ]
+  ].filter(({ label }) => !disabled.includes(label)) // pages the org admin switched off for this user
 
   return (
     <>
@@ -39,7 +40,7 @@ export default function Sidebar({ activePage, setActivePage, role }) {
           </div>
           <div>
             <h1 className="font-semibold text-white">{t('common.peopleCounting')}</h1>
-            <p className="text-xs text-white/55">{t('common.storeManagement')}</p>
+            <p className="text-xs text-white/55">{t(isOrgAdmin ? 'org.management' : 'common.storeManagement')}</p>
           </div>
         </div>
 
@@ -67,9 +68,9 @@ export default function Sidebar({ activePage, setActivePage, role }) {
         <LanguageToggle dark className="mt-6 justify-center" />
 
         <div className="mt-4 rounded-xl border border-white/10 bg-white/5 p-4">
-          <p className="text-sm font-medium">{t('common.storeWorkspace')}</p>
+          <p className="text-sm font-medium">{t(isOrgAdmin ? 'org.workspace' : 'common.storeWorkspace')}</p>
           <p className="mt-1 text-xs leading-5 text-white/55">
-            {t('common.monitorSensors')}
+            {t(isOrgAdmin ? 'org.workspaceHint' : 'common.monitorSensors')}
           </p>
         </div>
       </aside>

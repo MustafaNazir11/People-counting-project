@@ -146,5 +146,6 @@ async def login(
             "email": user.email,
             "role": user.role,
             "designation": user.designation,
+            "disabled_features": [] if user.role == "org_admin" else user.disabled_features,
         }
     }

@@ -1,13 +1,13 @@
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 import time
 from zoneinfo import ZoneInfo
-from app.routers.account import license_status, stage_admin_audit, store_ids_by_user
+from app.routers.account import activation_state, activity_page, last_logins, license_status, stage_admin_audit, store_ids_by_user
 from app.services.report_analytics import REPORT_TIMEZONE
 from app.services import daily_aggregation_service as daily_aggregation
 import secrets, hashlib
@@ -222,7 +222,6 @@ async def list_organizations(
         user_counts = await counts(
             select(User.organization_id, func.count()).group_by(User.organization_id)
         )
-        today = datetime.now(ZoneInfo(REPORT_TIMEZONE)).date()
 
         return {
             "total": len(organizations),
@@ -231,11 +230,8 @@ async def list_organizations(
                     "id": org.id,
                     "name": org.name,
                     "is_active": org.is_active,
-                    "license_start_date": org.license_start_date,
-                    "license_end_date": org.license_end_date,
-                    "license_status": license_status(
-                        org.license_start_date, org.license_end_date, today
-                    )["status"],
+                    "service_provider_name": org.service_provider_name,
+                    "service_provider_email": org.service_provider_email,
                     "store_count": store_counts.get(org.id, 0),
                     "sensor_count": sensor_counts.get(org.id, 0),
                     "user_count": user_counts.get(org.id, 0),
@@ -368,29 +364,43 @@ async def delete_organization(
     logger.warning("Platform admin %s permanently deleted organization %s (%r)", admin["id"], organization_id, name)
 
 
-@router.patch("/organizations/{organization_id}/license")
-async def update_organization_license(
+@router.patch("/organizations/{organization_id}/service-provider")
+async def update_service_provider(
     organization_id: int,
-    data: OrganizationLicenseRequest,
+    data: ServiceProviderRequest,
     admin: dict = Depends(get_current_platform_admin),
 ):
     async with AsyncSessionLocal() as db:
         organization = await db.get(Organization, organization_id)
         if organization is None:
             raise HTTPException(status_code=404, detail="Organization not found")
+        new = data.model_dump()
         stage_admin_audit(
-            db, admin, organization.id, "organization_license", "organization", organization.id,
-            license_start_date={"from": _iso(organization.license_start_date), "to": _iso(data.license_start_date)},
-            license_end_date={"from": _iso(organization.license_end_date), "to": _iso(data.license_end_date)},
+            db, admin, organization.id, "organization_provider", "organization", organization.id,
+            **{field: {"from": getattr(organization, field), "to": value} for field, value in new.items()},
         )
-        organization.license_start_date = data.license_start_date
-        organization.license_end_date = data.license_end_date
+        for field, value in new.items():
+            setattr(organization, field, value)
         await db.commit()
-        return {
-            "id": organization.id,
-            "license_start_date": organization.license_start_date,
-            "license_end_date": organization.license_end_date,
-        }
+        return {"id": organization.id, **new}
+
+
+@router.get("/activity-logs")
+async def org_admin_activity_logs(
+    organization_id: int | None = Query(None, ge=1),
+    action: str | None = Query(None, max_length=50),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    admin: dict = Depends(get_current_platform_admin),
+):
+    """What organization admins did, in one organization or all. Store users' activity stays with their own org admin."""
+    where = [User.role == "org_admin"]
+    if organization_id is not None:
+        where.append(ActivityLog.organization_id == organization_id)
+    if action:
+        where.append(ActivityLog.action == action)
+    async with AsyncSessionLocal() as db:
+        return await activity_page(db, where, limit, offset)
 
 
 @router.get("/organizations/{organization_id}/stores")
@@ -490,6 +500,8 @@ async def create_organization_store(
 
         db.add(store)
         await db.flush()
+        if data.manager_ids:
+            await set_store_managers(db, admin, store, data.manager_ids)
         stage_admin_audit(db, admin, organization_id, "store_create", "store", store.id,
                           name=store.name, location=store.location, country_code=store.country_code)
         await db.commit()
@@ -499,6 +511,62 @@ async def create_organization_store(
             "message": "Store created successfully",
             "store": _store_json(store),
         }
+
+
+async def set_store_managers(db, actor: dict, store: Store, manager_ids: list[int]) -> None:
+    """Make exactly these store users the ones assigned to `store`. Staged only: the caller commits."""
+    wanted = set(manager_ids)
+    current = set((await db.execute(
+        select(UserStoreAccess.user_id).where(UserStoreAccess.store_id == store.id)
+    )).scalars().all())
+    added, removed = wanted - current, current - wanted
+    # Row locks, as in update_manager_stores, so concurrent edits of one user's stores cannot interleave.
+    users = (await db.execute(
+        select(User).where(User.id.in_(added | removed), User.organization_id == store.organization_id)
+        .order_by(User.id).with_for_update()
+    )).scalars().all()
+    by_id = {u.id: u for u in users}
+    if not added <= set(by_id) or any(by_id[i].role != "store_user" for i in added):
+        raise HTTPException(status_code=422, detail="Every manager must be a store user of this organization")
+    if added and not store.is_active:
+        raise HTTPException(status_code=409, detail="Cannot assign managers to an inactive store")
+    if removed:
+        others = set((await db.execute(
+            select(UserStoreAccess.user_id)
+            .where(UserStoreAccess.user_id.in_(removed), UserStoreAccess.store_id != store.id)
+        )).scalars().all())
+        stranded = [by_id[i].name for i in sorted(removed - others) if i in by_id]
+        if stranded:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{', '.join(stranded)} would have no store left. Assign another store first, or deactivate the user.",
+            )
+        await db.execute(delete(UserStoreAccess).where(
+            UserStoreAccess.store_id == store.id, UserStoreAccess.user_id.in_(removed)))
+    for user_id in sorted(added):
+        db.add(UserStoreAccess(user_id=user_id, store_id=store.id))
+    if added or removed:
+        stage_admin_audit(db, actor, store.organization_id, "store_managers", "store", store.id, name=store.name,
+                          manager_ids={"from": sorted(current), "to": sorted(wanted)})
+
+
+async def delete_store(store_id: int, actor: dict) -> None:
+    async with AsyncSessionLocal() as db:
+        store = await db.get(Store, store_id)
+        if store is None:
+            raise HTTPException(status_code=404, detail="Store not found")
+        stage_admin_audit(db, actor, store.organization_id, "store_delete", "store", store_id, name=store.name,
+                          location=store.location, country_code=store.country_code)
+        try:  # sensors and user assignments reference the store without cascade, so the database refuses
+            await db.flush()
+            await db.execute(delete(Store).where(Store.id == store_id))
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="This store still has sensors or managers. Move or remove them first, or deactivate the store to keep its history.",
+            )
 
 
 @router.patch("/stores/{store_id}")
@@ -737,6 +805,50 @@ async def update_manager_stores(
         }
 
 
+async def update_manager(manager_id: int, data: ManagerUpdateRequest, actor: dict) -> dict:
+    changes = data.model_dump(exclude_unset=True)
+    for field in ("name", "email"):
+        if field in changes and not (changes[field] or "").strip():
+            raise HTTPException(status_code=422, detail=f"User {field} cannot be empty")
+    async with AsyncSessionLocal() as db:
+        manager = await db.get(User, manager_id)
+        if manager is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        diff = {}
+        for field, value in changes.items():
+            value = (value or "").strip() or None
+            if getattr(manager, field) != value:
+                diff[field] = {"from": getattr(manager, field), "to": value}
+                setattr(manager, field, value)
+        if diff:
+            stage_admin_audit(db, actor, manager.organization_id, "user_update", "user", manager_id, changes=diff)
+        try:
+            await db.commit()
+        except IntegrityError:  # users.email is unique across the platform
+            await db.rollback()
+            raise HTTPException(status_code=409, detail="Email is already registered")
+        return {"id": manager_id, "name": manager.name, "email": manager.email, "designation": manager.designation}
+
+
+async def delete_manager(manager_id: int, actor: dict) -> None:
+    """Delete an account that was never used. A used one is deactivated instead, so the activity log keeps its name."""
+    async with AsyncSessionLocal() as db:
+        manager = await db.get(User, manager_id)
+        if manager is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        used = await db.scalar(select(ActivityLog.id).where(ActivityLog.user_id == manager_id).limit(1))
+        if used is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="This user has recorded activity and cannot be deleted. Deactivate the account instead.",
+            )
+        stage_admin_audit(db, actor, manager.organization_id, "user_delete", "user", manager_id,
+                          name=manager.name, email=manager.email)
+        await db.execute(delete(UserStoreAccess).where(UserStoreAccess.user_id == manager_id))
+        await db.execute(delete(User).where(User.id == manager_id))
+        await db.commit()
+
+
 @router.patch("/managers/{manager_id}/status")
 async def update_manager_status(
     manager_id: int,
@@ -861,7 +973,7 @@ async def create_sensor(
             model=data.model,
             firmware_version=data.firmware_version,
             ip_address=data.ip_address,
-            is_enabled=True,
+            is_enabled=False,  # pending until it has a license and is activated
         )
 
         db.add(sensor)
@@ -907,6 +1019,7 @@ async def list_store_sensors(
     store_id: int,
     admin: dict = Depends(get_current_platform_admin),
 ):
+    today = datetime.now(ZoneInfo(REPORT_TIMEZONE)).date()
     async with AsyncSessionLocal() as db:
         store = await db.get(Store, store_id)
 
@@ -938,6 +1051,10 @@ async def list_store_sensors(
                     "status": compute_effective_status(sensor.last_seen_at),
                     "is_enabled": sensor.is_enabled,
                     "last_seen_at": sensor.last_seen_at,
+                    "license_end_date": sensor.license_end_date,
+                    "license_status": license_status(
+                        sensor.license_start_date, sensor.license_end_date, today
+                    ),
                     # "config_synced_at": sensor.config_synced_at,
                     "created_at": sensor.created_at,
                 }
@@ -981,6 +1098,17 @@ async def update_sensor_status(
                 )
 
         was_enabled = sensor.is_enabled
+        if data.is_enabled and not was_enabled:
+            today = datetime.now(ZoneInfo(REPORT_TIMEZONE)).date()
+            status = license_status(sensor.license_start_date, sensor.license_end_date, today)
+            if activation_state(False, status) != "ready":
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "expired": "This sensor's license has expired. It must be renewed before the sensor can be activated.",
+                        "scheduled": "This sensor's license has not started yet.",
+                    }.get(status, "This sensor has no license. It must be licensed before it can be activated."),
+                )
         sensor.is_enabled = data.is_enabled
         stage_admin_audit(db, admin, await _sensor_org_id(db, sensor), "sensor_status", "sensor", sensor.id,
                           name=sensor.name, is_enabled={"from": was_enabled, "to": data.is_enabled})
@@ -1018,6 +1146,7 @@ async def list_organization_managers(
         )
         users = result.scalars().all()
         store_ids = await store_ids_by_user(db, organization_id)
+        logins = await last_logins(db, organization_id)
 
         return {
             "managers": [
@@ -1029,6 +1158,7 @@ async def list_organization_managers(
                     "designation": user.designation,
                     "is_active": user.is_active,
                     "store_ids": store_ids.get(user.id, []),
+                    "last_login_at": logins.get(user.id),
                 }
                 for user in users
             ],
@@ -1080,6 +1210,121 @@ async def update_sensor(
                 "status": compute_effective_status(sensor.last_seen_at),
             },
         }
+
+
+async def _resolve_license_request(db, status: str, *where) -> LicenseRequest | None:
+    """Close the matching pending request. The status check is in the UPDATE, so two admins cannot both resolve it."""
+    return (await db.execute(
+        update(LicenseRequest).where(LicenseRequest.status == "pending", *where)
+        .values(status=status, resolved_at=datetime.now(timezone.utc)).returning(LicenseRequest)
+    )).scalar_one_or_none()
+
+
+@router.patch("/sensors/{sensor_id}/license")
+async def update_sensor_license(
+    sensor_id: int,
+    data: LicenseTermRequest,
+    admin: dict = Depends(get_current_platform_admin),
+):
+    """Set or renew a sensor's license. This is also how a pending renewal request is approved."""
+    async with AsyncSessionLocal() as db:
+        sensor = await db.get(Sensor, sensor_id)
+        if sensor is None:
+            raise HTTPException(status_code=404, detail="Sensor not found")
+        today = datetime.now(ZoneInfo(REPORT_TIMEZONE)).date()
+        start, old_end = data.license_start_date, sensor.license_end_date
+        status = license_status(sensor.license_start_date, old_end, today)
+        if start > today and (status in ("active", "expiring_soon") or (status == "none" and sensor.is_enabled)):
+            # Only one term is stored, so a renewal made early must also cover the days until it starts.
+            if old_end and start > old_end + timedelta(days=1):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"The current license ends on {old_end}. Start the new term no later than the day after, "
+                           "or the sensor would stop counting in between.")
+            start = today
+        request = await _resolve_license_request(db, "approved", LicenseRequest.sensor_id == sensor_id)
+        stage_admin_audit(
+            db, admin, await _sensor_org_id(db, sensor), "sensor_license", "sensor", sensor_id, name=sensor.name,
+            license_start_date={"from": _iso(sensor.license_start_date), "to": _iso(start)},
+            license_end_date={"from": _iso(sensor.license_end_date), "to": _iso(data.license_end_date)},
+        )
+        sensor.license_start_date = start
+        sensor.license_end_date = data.license_end_date
+        await db.commit()
+        return {"id": sensor_id, "license_start_date": start, "license_end_date": data.license_end_date,
+                "approved_request": request is not None}
+
+
+def _licensed_sensor_json(sensor, store_name: str, org, today) -> dict:
+    return {
+        "sensor_id": sensor.id,
+        "sensor_name": sensor.name,
+        "serial_number": sensor.serial_number,
+        "store_name": store_name,
+        "organization_name": org.name,
+        "service_provider_name": org.service_provider_name,
+        "service_provider_email": org.service_provider_email,
+        "license_end_date": sensor.license_end_date,
+        "license_status": license_status(sensor.license_start_date, sensor.license_end_date, today),
+    }
+
+
+@router.get("/expiring-licenses")
+async def list_expiring_licenses(admin: dict = Depends(get_current_platform_admin)):
+    """Sensors in use whose license is expiring soon or has expired, earliest expiry first."""
+    today = datetime.now(ZoneInfo(REPORT_TIMEZONE)).date()
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(
+            select(Sensor, Store.name, Organization)
+            .join(Store, Store.id == Sensor.store_id)
+            .join(Organization, Organization.id == Store.organization_id)
+            .where(Sensor.license_end_date.is_not(None), Sensor.is_enabled.is_(True),
+                   Store.is_active.is_(True), Organization.is_active.is_(True))
+            .order_by(Sensor.license_end_date, Sensor.id)
+        )).all()
+    # Filtered here so the list and every license badge share one rule.
+    sensors = [_licensed_sensor_json(*row, today) for row in rows]
+    return {"sensors": [s for s in sensors if s["license_status"] in ("expiring_soon", "expired")]}
+
+
+@router.get("/license-requests")
+async def list_license_requests(admin: dict = Depends(get_current_platform_admin)):
+    """Renewal requests waiting for a decision, oldest first."""
+    today = datetime.now(ZoneInfo(REPORT_TIMEZONE)).date()
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(
+            select(LicenseRequest, Sensor, Store.name, Organization, User.name)
+            .join(Sensor, Sensor.id == LicenseRequest.sensor_id)
+            .join(Store, Store.id == Sensor.store_id)
+            .join(Organization, Organization.id == Store.organization_id)
+            .outerjoin(User, User.id == LicenseRequest.requested_by)
+            .where(LicenseRequest.status == "pending")
+            .order_by(LicenseRequest.id)
+        )).all()
+    return {
+        "requests": [
+            {
+                "id": request.id,
+                "created_at": request.created_at,
+                "requested_by": requester,
+                **_licensed_sensor_json(sensor, store_name, org, today),
+            }
+            for request, sensor, store_name, org, requester in rows
+        ],
+    }
+
+
+@router.post("/license-requests/{request_id}/decline")
+async def decline_license_request(request_id: int, admin: dict = Depends(get_current_platform_admin)):
+    async with AsyncSessionLocal() as db:
+        request = await _resolve_license_request(db, "declined", LicenseRequest.id == request_id)
+        if request is None:
+            raise HTTPException(status_code=409, detail="This request no longer exists or was already resolved")
+        sensor = await db.get(Sensor, request.sensor_id)
+        stage_admin_audit(db, admin, await _sensor_org_id(db, sensor), "license_request_declined", "sensor",
+                          sensor.id, name=sensor.name)
+        await db.commit()
+        return {"id": request_id, "status": "declined"}
 
 
 @router.delete("/sensors/{sensor_id}", status_code=204)

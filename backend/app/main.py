@@ -12,7 +12,7 @@ from app import models
 from app.auth.dependencies import get_current_user
 from app.database import Base, engine
 from app.routers import auth, sensors, stores, platform_admin
-from app.routers import vs125_router, reports, account
+from app.routers import vs125_router, reports, account, organization
 from app.routers.sensors import mark_stale_sensors_offline
 from app.security import SecurityMiddleware
 from app.services import daily_aggregation_service as daily_aggregation
@@ -53,14 +53,24 @@ async def lifespan(app: FastAPI):
             )
         )
         await conn.execute(
+            text("ALTER TABLE users ADD COLUMN IF NOT EXISTS designation VARCHAR(120)")
+        )
+        await conn.execute(
             text(
                 "ALTER TABLE organizations "
+                "ADD COLUMN IF NOT EXISTS service_provider_name VARCHAR(255), "
+                "ADD COLUMN IF NOT EXISTS service_provider_email VARCHAR(255)"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE sensors "
                 "ADD COLUMN IF NOT EXISTS license_start_date DATE, "
                 "ADD COLUMN IF NOT EXISTS license_end_date DATE"
             )
         )
         await conn.execute(
-            text("ALTER TABLE users ADD COLUMN IF NOT EXISTS designation VARCHAR(120)")
+            text("ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_features VARCHAR(30)[] NOT NULL DEFAULT '{}'")
         )
     # No midnight job: live occupancy is today's in - out per line (GET /sensors/vs125/occupancy).
     status_task = asyncio.create_task(_schedule_sensor_status_check())
@@ -109,6 +119,7 @@ app.include_router(vs125_router.router)
 app.include_router(platform_admin.router)
 app.include_router(reports.router)
 app.include_router(account.router)
+app.include_router(organization.router)
 
 
 @app.get("/protected")

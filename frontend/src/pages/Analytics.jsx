@@ -12,6 +12,7 @@ import {
   getPreviousRange,
   inputDate,
   lineKey,
+  presetOf,
 } from '../components/analytics/analyticsHelpers'
 import TrafficCards from '../components/analytics/TrafficCards'
 import {
@@ -45,13 +46,13 @@ function FilterSelect({ label, value, onChange, children, disabled = false }) {
   )
 }
 
-export default function Analytics({ token }) {
+export default function Analytics({ token, initialStoreId = 'all', initialRange }) {
   const { t } = useTranslation()
-  const [draftRange, setDraftRange]     = useState(defaultRange)
-  const [dateRange, setDateRange]       = useState(defaultRange)
+  const [draftRange, setDraftRange]     = useState(() => initialRange ?? defaultRange())
+  const [dateRange, setDateRange]       = useState(draftRange)
   const [rangeError, setRangeError]     = useState('')
-  const [activePreset, setActivePreset] = useState('Today')
-  const [showCustom, setShowCustom]     = useState(false)
+  const [activePreset, setActivePreset] = useState(() => presetOf(dateRange))
+  const [showCustom, setShowCustom]     = useState(activePreset === 'Custom')
   const [readings, setReadings]         = useState([])
   const [loading, setLoading]           = useState(true)
   const [loadError, setLoadError]       = useState('')
@@ -60,7 +61,7 @@ export default function Analytics({ token }) {
   const [regionsLoading, setRegionsLoading] = useState(true)
   const [liveOccupancy, setLiveOccupancy] = useState(null)
 
-  const [storeId, setStoreId]           = useState('all')
+  const [storeId, setStoreId]           = useState(String(initialStoreId))
   const [sensorId, setSensorId]         = useState('all')
   const [selectedLine, setSelectedLine] = useState('all')
 
@@ -314,12 +315,12 @@ export default function Analytics({ token }) {
   const storeComparisonData = useMemo(() => {
     const byStore = new Map()
     for (const store of stores) {
-      byStore.set(String(store.id), { name: store.name || `Store ${store.id}`, total: 0 })
+      byStore.set(String(store.id), { id: String(store.id), name: store.name || `Store ${store.id}`, total: 0 })
     }
     for (const row of selectedReadings) {
       const sid = String(row.store_id ?? '')
       if (!sid) continue
-      const cur = byStore.get(sid) ?? { name: `Store ${sid}`, total: 0 }
+      const cur = byStore.get(sid) ?? { id: sid, name: `Store ${sid}`, total: 0 }
       cur.total += Number(row.individuals_in ?? 0)
       byStore.set(sid, cur)
     }

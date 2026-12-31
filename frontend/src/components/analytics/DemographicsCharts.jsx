@@ -342,6 +342,8 @@ export function StoreComparisonChart({ data, loading }) {
 
   if (loading) return emptyState(t('analytics.loadingStoreComparison'))
   if (!data.length) return emptyState(t('analytics.noStoreTraffic'))
+  // Bars are identified by store id: names are labels and may repeat.
+  const nameOf = (id) => data.find((d) => d.id === id)?.name ?? id
 
   return (
     <section className="card">
@@ -350,12 +352,12 @@ export function StoreComparisonChart({ data, loading }) {
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 20, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid stroke="#F1ECE2" vertical={false} />
-            <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} height={X_AXIS_H} label={xAxisLabel(t('axis.store'))} />
+            <XAxis dataKey="id" tickFormatter={nameOf} tickLine={false} axisLine={false} tick={axisTick} height={X_AXIS_H} label={xAxisLabel(t('axis.store'))} />
             <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={kFormat} width={60} allowDecimals={false} label={yAxisLabel(t('axis.lineCrossings'))} />
-            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#FAF8F3' }} labelStyle={{ color: '#4E5A6B', fontWeight: 500 }} formatter={(v) => [arNum(v), t('analytics.totalPeopleEntered')]} />
+            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#FAF8F3' }} labelStyle={{ color: '#4E5A6B', fontWeight: 500 }} labelFormatter={nameOf} formatter={(v) => [arNum(v), t('analytics.totalPeopleEntered')]} />
             <Bar dataKey="total" radius={[4, 4, 0, 0]} maxBarSize={56}>
               {/* data is sorted by total, so the busiest store leads */}
-              {data.map((d, i) => <Cell key={d.name} fill={i === 0 && d.total > 0 ? PEAK_COLOR : NEUTRAL_FILL} />)}
+              {data.map((d, i) => <Cell key={d.id} fill={i === 0 && d.total > 0 ? PEAK_COLOR : NEUTRAL_FILL} />)}
               <LabelList position="top" formatter={(v) => (v ? arNum(v) : '')} fill="#253247" fontSize={12} fontWeight={600} />
             </Bar>
           </BarChart>

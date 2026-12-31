@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { AlertCircle, CheckCircle2, MoreHorizontal, Search, X } from 'lucide-react'
 import { initials } from './admin'
 
@@ -196,8 +197,8 @@ export function TabPanel({ id, children }) {
   return <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} tabIndex={-1} className="outline-none">{children}</div>
 }
 
-// Contextual action menu. A popover sits in the top layer, so table scroll containers cannot clip it.
-export function Menu({ items, label = 'More actions' }) {
+// Contextual action menu ("..." button unless `trigger` content is given). A popover sits in the top layer, so table scroll containers cannot clip it.
+export function Menu({ items, label = 'More actions', trigger, triggerClass = iconBtn }) {
   const id = useId()
   const ref = useRef(null)
   const btnRef = useRef(null)
@@ -238,8 +239,8 @@ export function Menu({ items, label = 'More actions' }) {
 
   return (
     <>
-      <button ref={btnRef} type="button" popoverTarget={id} aria-label={label} title={label} className={iconBtn} onClick={(e) => e.stopPropagation()}>
-        <MoreHorizontal size={16} aria-hidden="true" />
+      <button ref={btnRef} type="button" popoverTarget={id} aria-label={label} title={label} className={triggerClass} onClick={(e) => e.stopPropagation()}>
+        {trigger ?? <MoreHorizontal size={16} aria-hidden="true" />}
       </button>
       <div
         ref={ref}
@@ -272,6 +273,7 @@ export function Menu({ items, label = 'More actions' }) {
 }
 
 export function Modal({ open, onClose, title, description, children, size = 'max-w-lg' }) {
+  const { t } = useTranslation()
   const ref = useRef(null)
   const titleId = useId()
   useEffect(() => {
@@ -294,7 +296,7 @@ export function Modal({ open, onClose, title, description, children, size = 'max
               <h2 id={titleId} className="text-base font-semibold text-ink">{title}</h2>
               {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
             </div>
-            <button type="button" className={iconBtn} onClick={onClose} aria-label="Close"><X size={16} aria-hidden="true" /></button>
+            <button type="button" className={iconBtn} onClick={onClose} aria-label={t('manage.close')}><X size={16} aria-hidden="true" /></button>
           </header>
           {children}
         </>
@@ -313,6 +315,7 @@ export function ModalFooter({ children }) {
 
 // request: { title, message, confirmLabel, danger, onConfirm } or null when closed.
 export function ConfirmDialog({ request, onClose }) {
+  const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   async function confirm() {
     setBusy(true)
@@ -324,9 +327,9 @@ export function ConfirmDialog({ request, onClose }) {
     <Modal open={!!request} onClose={onClose} title={request?.title} size="max-w-md">
       <ModalBody><p className="text-sm text-body">{request?.message}</p></ModalBody>
       <ModalFooter>
-        <button type="button" className={btnSecondary} onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className={btnSecondary} onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
         <button type="button" className={request?.danger ? btnDanger : btn} onClick={confirm} disabled={busy} autoFocus>
-          {busy ? 'Working…' : request?.confirmLabel}
+          {busy ? t('manage.saving') : request?.confirmLabel}
         </button>
       </ModalFooter>
     </Modal>

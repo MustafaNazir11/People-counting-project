@@ -98,7 +98,7 @@ export function TopStores({ data, loading }) {
       ) : (
         <ol className="space-y-4">
           {data.map((store, i) => (
-            <li key={store.name} className="flex items-center gap-3">
+            <li key={store.id} className="flex items-center gap-3">
               <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums ${i === 0 ? 'bg-gold-soft text-gold-dark' : 'bg-subtle text-body'}`}>
                 {arNum(i + 1)}
               </span>

@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, EmailStr, Field, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, EmailStr, Field, model_validator
 
 # shortcut: checks the ISO 3166 alpha-2 shape, not that the code is assigned; the admin UI offers only real
 # countries. Upgrade to a code list if codes arrive from other clients.
@@ -40,7 +40,7 @@ class OrganizationDeleteRequest(BaseModel):
     confirm_name: str  # must equal the organization's name exactly
 
 
-class OrganizationLicenseRequest(BaseModel):
+class LicenseTermRequest(BaseModel):
     license_start_date: date
     license_end_date: date
 
@@ -49,6 +49,16 @@ class OrganizationLicenseRequest(BaseModel):
         if self.license_end_date < self.license_start_date:
             raise ValueError("License end date must be on or after the start date")
         return self
+
+
+def _clean(v):
+    return (v.strip() or None) if isinstance(v, str) else v
+
+
+class ServiceProviderRequest(BaseModel):
+    # Both are required keys; null or blank clears the value.
+    service_provider_name: Annotated[Annotated[str, Field(max_length=255)] | None, BeforeValidator(_clean)]
+    service_provider_email: Annotated[EmailStr | None, BeforeValidator(_clean), AfterValidator(lambda v: v and v.lower())]
 
 
 
@@ -63,6 +73,11 @@ class StoreCreateRequest(BaseModel):
         max_length=500,
     )
     country_code: CountryCode
+    manager_ids: list[int] = Field(default=[], max_length=500)  # existing store users to give access to it
+
+
+class StoreManagersRequest(BaseModel):
+    manager_ids: list[int] = Field(max_length=500)
 
 
 class StoreUpdateRequest(BaseModel):
@@ -96,6 +111,13 @@ class ManagerCreateRequest(BaseModel):
     store_ids: list[int] = []
 
 
+class ManagerUpdateRequest(BaseModel):
+    # Omitted fields are unchanged. Role is not editable.
+    name: str | None = Field(default=None, min_length=2, max_length=255)
+    email: Annotated[EmailStr | None, BeforeValidator(_clean), AfterValidator(lambda v: v and v.lower())] = None
+    designation: str | None = Field(default=None, max_length=120)
+
+
 class ManagerStoresRequest(BaseModel):
     store_ids: list[int]
 
@@ -119,6 +141,11 @@ class SensorCreateRequest(BaseModel):
 
 class SensorStatusRequest(BaseModel):
     is_enabled: bool
+
+class SensorMoveRequest(BaseModel):
+    store_id: int
+    move_history: bool = False  # required once the sensor has readings: they follow it to the new store
+
 
 class SensorUpdateRequest(BaseModel):
     # serial_number is not editable: it is the device's ingest username.

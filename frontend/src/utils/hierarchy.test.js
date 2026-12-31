@@ -35,6 +35,8 @@ test('users filter by store, country, status, multi-store and search', () => {
   assert.deepEqual(names(filterUsers(users, { storeId: 1 }, storesById)), ['Sara'])
   assert.deepEqual(names(filterUsers(users, { country: 'KW' }, storesById)), ['Sara', 'Ravi'])
   assert.deepEqual(names(filterUsers(users, { country: 'IN' }, storesById)), ['Ravi'])
+  // One location's stores: a user assigned to two of them is listed once.
+  assert.deepEqual(names(filterUsers(users, { storeIds: new Set([2, 3]) }, storesById)), ['Ravi'])
   assert.deepEqual(names(filterUsers(users, { status: 'inactive' }, storesById)), ['Ravi'])
   assert.deepEqual(names(filterUsers(users, { multiOnly: true }, storesById)), ['Ravi'])
   assert.deepEqual(names(filterUsers(users, { query: 'floor' }, storesById)), ['Sara'])

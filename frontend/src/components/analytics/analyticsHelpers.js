@@ -107,6 +107,12 @@ export function defaultRange() {
   return PRESETS[0].range()
 }
 
+// Label of the preset covering exactly this range, else 'Custom'.
+export const presetOf = ({ startDate, endDate }) => PRESETS.find((p) => {
+  const r = p.range?.()
+  return r?.startDate === startDate && r.endDate === endDate
+})?.label ?? 'Custom'
+
 export function dateLabel(value) {
   const [y, m, d] = value.split('-').map(Number)
   return new Date(y, m - 1, d).toLocaleDateString(undefined, {

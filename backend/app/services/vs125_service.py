@@ -83,8 +83,8 @@ async def authenticate_device(db: AsyncSession, serial_number: str, password: st
 
     The serial number selects the sensor; the password must match one of that
     sensor's own non-revoked credentials. Returns the sensor row (id,
-    serial_number, is_enabled, store_active, organization_active) or None.
-    Active status is NOT checked here so the caller can answer 403, not 401.
+    serial_number, is_enabled, license dates, store_active, organization_active)
+    or None. Active and license status is NOT checked here so the caller can answer 403, not 401.
     """
     candidate = hash_ingest_token(password)  # hash first: same work for unknown serials
     sensor = (
@@ -93,6 +93,8 @@ async def authenticate_device(db: AsyncSession, serial_number: str, password: st
                 Sensor.id,
                 Sensor.serial_number,
                 Sensor.is_enabled,
+                Sensor.license_start_date,
+                Sensor.license_end_date,
                 Store.is_active.label("store_active"),
                 Organization.is_active.label("organization_active"),
             )

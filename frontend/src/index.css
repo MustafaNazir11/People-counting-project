@@ -88,6 +88,32 @@
   --color-line-strong: #D1D5DB;
 }
 
+/* Organization admin workspace: petrol and cool neutrals, so it reads apart from the store users' warm ivory.
+   Chart and status colours are shared, so a figure looks the same in both. */
+.org-theme {
+  --color-navy: #163B45;
+  --color-navy-hover: #1F4C58;
+  --color-ink: #1D2F36;
+  --color-body: #43545C;
+  --color-muted: #5F7078;
+  --color-faint: #95A3A9;
+  --color-canvas: #F2F6F7;
+  --color-ivory: #FAFCFC;
+  --color-subtle: #F6F9FA;
+  --color-sand: #E8EFF1;
+  --color-line: #DBE5E8;
+  --color-line-strong: #C2D0D5;
+  --color-slate-50: #F6F9FA;
+  --color-slate-100: #E8EFF1;
+  --color-slate-200: #DBE5E8;
+  --color-slate-300: #C2D0D5;
+  --color-slate-400: #95A3A9;
+  --color-slate-500: #5F7078;
+  --color-slate-600: #4F6068;
+  --color-slate-700: #43545C;
+  --color-slate-900: #1D2F36;
+}
+
 * {
   box-sizing: border-box;
 }

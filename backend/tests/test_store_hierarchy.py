@@ -5,6 +5,7 @@ TEST_DATABASE_URL must name a database ending in "_test" (its tables are dropped
 """
 import asyncio
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -16,8 +17,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.database import Base
 from app.models import ActivityLog, Organization, Store, User, UserStoreAccess
-from app.routers import account, platform_admin, stores as stores_router
-from app.schemas import ManagerCreateRequest, ManagerStoresRequest, StoreCreateRequest, StoreUpdateRequest
+from app.routers import account, platform_admin, sensors as sensors_router, stores as stores_router
+from app.schemas import ManagerCreateRequest, ManagerStoresRequest, ServiceProviderRequest, StoreCreateRequest, StoreUpdateRequest
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 MIGRATION_SQL = (Path(__file__).resolve().parent.parent / "migrations" / "0018_store_country.sql").read_text()
@@ -220,14 +221,14 @@ async def test_org_admin_directory_is_isolated_to_their_organization(seeded):
 
 @integration
 @pytest.mark.asyncio
-async def test_existing_store_access_rule_is_unchanged(seeded):
+async def test_store_users_see_active_assigned_stores_and_org_admins_see_all(seeded):
     sessions, ids = seeded
     async with sessions() as db:
         multi = await stores_router.get_stores(as_user(ids, "multi"), db)
         admin = await stores_router.get_stores(as_user(ids, "a_admin", "org_admin"), db)
     assert [s["name"] for s in multi] == ["A1"]  # A3 is assigned but inactive
     assert multi[0]["country_code"] == "KW"
-    assert [s["name"] for s in admin] == ["A1", "A2"]
+    assert [(s["name"], s["is_active"]) for s in admin] == [("A1", True), ("A2", True), ("A3", False)]
 
 
 # --- migration 0018 on a pre-0018 schema ---
@@ -341,3 +342,134 @@ async def test_delete_organization_removes_only_its_data(admin_api):
         assert (await count("SELECT array_agg(name) FROM stores")).scalar() == ["B1"]
         assert (await count("SELECT count(*) FROM user_store_access")).scalar() == 1
         assert sa_id != sb_id
+
+
+# --- last sign-in, activity log access, sensor list, service provider ---
+
+async def log(sessions, ids, user, action="login", org="org_a", **extra):
+    async with sessions() as s:
+        s.add(ActivityLog(organization_id=ids[org], user_id=user and ids[user], action=action, details={}, **extra))
+        await s.commit()
+
+
+@integration
+@pytest.mark.asyncio
+async def test_last_login_is_the_latest_success_and_isolated(admin_api):
+    sessions, ids = admin_api
+    old, new = datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 2, 1, tzinfo=timezone.utc)
+    await log(sessions, ids, "single", created_at=new)
+    await log(sessions, ids, "single", created_at=old)
+    await log(sessions, ids, "multi", action="login_failed", created_at=new)
+    await log(sessions, ids, "b_user", org="org_b", created_at=new)
+    async with sessions() as db:
+        users = (await account.directory(as_user(ids, "a_admin", "org_admin"), db))["users"]
+    assert {u["name"]: u["last_login_at"] for u in users} == {"a_admin": None, "single": new, "multi": None}
+    managers = (await platform_admin.list_organization_managers(ids["org_a"], ADMIN))["managers"]
+    assert {u["name"]: u["last_login_at"] for u in managers}["single"] == new
+
+
+@integration
+@pytest.mark.asyncio
+async def test_org_admin_logs_cover_own_org_only_even_when_filtered(seeded):
+    sessions, ids = seeded
+    await log(sessions, ids, "a_admin")
+    await log(sessions, ids, "single")
+    await log(sessions, ids, "single", action="report_export")
+    await log(sessions, ids, "b_user", org="org_b")
+
+    async def names(user_id=None, action=None):
+        async with sessions() as db:
+            page = await account.activity_logs(50, 0, user_id, action, as_user(ids, "a_admin", "org_admin"), db)
+        assert page["total"] == len(page["logs"])
+        return [(e["user_name"], e["action"]) for e in page["logs"]]
+
+    assert sorted(await names()) == [("a_admin", "login"), ("single", "login"), ("single", "report_export")]
+    assert await names(user_id=ids["a_admin"]) == [("a_admin", "login")]  # their own activity
+    assert await names(user_id=ids["single"], action="report_export") == [("single", "report_export")]
+    assert await names(user_id=ids["b_user"]) == []  # another organization's user id reveals nothing
+
+
+@integration
+@pytest.mark.asyncio
+async def test_platform_admin_sees_org_admin_activity_across_orgs_not_store_users(admin_api):
+    sessions, ids = admin_api
+    await log(sessions, ids, "a_admin")
+    await log(sessions, ids, "b_admin", org="org_b")
+    await log(sessions, ids, "single")
+    await log(sessions, ids, None, action="store_update")
+
+    async def names(org=None, action=None):
+        page = await platform_admin.org_admin_activity_logs(org, action, 50, 0, ADMIN)
+        return sorted((e["organization_name"], e["user_name"]) for e in page["logs"])
+
+    assert await names() == [("A", "a_admin"), ("B", "b_admin")]
+    assert await names(ids["org_a"]) == [("A", "a_admin")]
+    assert await names(action="report_export") == []
+
+
+def test_tenant_tokens_cannot_open_platform_logs():
+    from app.auth.auth import create_access_token
+    for role in ("org_admin", "store_user"):
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(platform_admin.get_current_platform_admin(create_access_token(1, role)))
+        assert exc.value.status_code == 403
+    [route] = [r for r in platform_admin.router.routes if r.path == "/platform-admin/activity-logs"]
+    assert platform_admin.get_current_platform_admin in [d.call for d in route.dependant.dependencies]
+
+
+@integration
+@pytest.mark.asyncio
+async def test_sensor_list_separates_last_contact_from_last_count(seeded):
+    from app.models import Sensor, SensorLineReading
+    sessions, ids = seeded
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    counts = dict(line_id=1, line_name="Door", line_uuid="l1", individuals_in=1, individuals_out=0, male_in=0,
+                  male_out=0, female_in=0, female_out=0, group_in=0, group_out=0)
+    async with sessions() as s:
+        a = Sensor(store_id=ids["A1"], serial_number="SA", name="SA", last_seen_at=now)
+        s.add_all([a, Sensor(store_id=ids["A2"], serial_number="SN", name="SN"),
+                   Sensor(store_id=ids["B1"], serial_number="SB", name="SB")])
+        await s.flush()
+        s.add_all([SensorLineReading(sensor_id=a.id, recorded_at=now - timedelta(hours=h), is_correction=c, **counts)
+                   for h, c in ((3, False), (2, False), (1, True))])  # the correction row is not a visitor count
+        await s.commit()
+    async with sessions() as db:
+        rows = {r["name"]: r for r in await sensors_router.get_sensors(as_user(ids, "a_admin", "org_admin"), db)}
+        own = await sensors_router.get_sensors(as_user(ids, "single"), db)
+    assert set(rows) == {"SA", "SN"} and [r["name"] for r in own] == ["SA"]
+    assert (rows["SA"]["status"], rows["SA"]["last_seen_at"]) == ("online", now.isoformat())
+    assert datetime.fromisoformat(rows["SA"]["last_reading_at"]) == now - timedelta(hours=2)
+    assert (rows["SN"]["last_seen_at"], rows["SN"]["last_reading_at"]) == (None, None)
+
+
+def test_service_provider_email_is_validated_and_normalized():
+    ok = ServiceProviderRequest(service_provider_name="  Acme ", service_provider_email=" Help@Acme.COM ")
+    assert (ok.service_provider_name, ok.service_provider_email) == ("Acme", "help@acme.com")
+    blank = ServiceProviderRequest(service_provider_name="", service_provider_email=" ")
+    assert (blank.service_provider_name, blank.service_provider_email) == (None, None)
+    with pytest.raises(ValidationError):
+        ServiceProviderRequest(service_provider_name="Acme", service_provider_email="not-an-email")
+
+
+@integration
+@pytest.mark.asyncio
+async def test_service_provider_is_stored_audited_and_shown_on_the_profile(admin_api):
+    sessions, ids = admin_api
+    sql = (Path(__file__).resolve().parent.parent / "migrations" / "0019_service_provider.sql").read_text()
+    conn = await _raw_connection()
+    try:  # from the pre-0019 schema, and safe to repeat
+        await conn.execute("ALTER TABLE organizations DROP COLUMN service_provider_name, DROP COLUMN service_provider_email")
+        await conn.execute(sql)
+        await conn.execute(sql)
+    finally:
+        await conn.close()
+    req = ServiceProviderRequest(service_provider_name="Acme", service_provider_email="help@acme.com")
+    await platform_admin.update_service_provider(ids["org_a"], req, ADMIN)
+    async with sessions() as db:
+        assert (await account.profile(as_user(ids, "single"), db))["service_provider"] == {"name": "Acme", "email": "help@acme.com"}
+        assert (await account.profile(as_user(ids, "b_user", org="org_b"), db))["service_provider"] == {"name": None, "email": None}
+        [entry] = (await db.execute(select(ActivityLog).where(ActivityLog.action == "organization_provider"))).scalars().all()
+    assert entry.organization_id == ids["org_a"] and entry.details["service_provider_name"] == {"from": None, "to": "Acme"}
+    with pytest.raises(HTTPException) as exc:
+        await platform_admin.update_service_provider(999999, req, ADMIN)
+    assert exc.value.status_code == 404

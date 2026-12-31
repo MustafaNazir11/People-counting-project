@@ -134,8 +134,9 @@ class FakeDB:
         raise AssertionError(f"unexpected statement in auth-only test: {statement}")
 
 
-def sensor_row(sensor_id, serial, *, enabled=True, store=True, org=True):
+def sensor_row(sensor_id, serial, *, enabled=True, store=True, org=True, term=(None, None)):
     return SimpleNamespace(id=sensor_id, serial_number=serial, is_enabled=enabled,
+                           license_start_date=term[0], license_end_date=term[1],
                            store_active=store, organization_active=org)
 
 

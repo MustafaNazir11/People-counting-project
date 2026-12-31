@@ -46,15 +46,16 @@ export function groupByCountry(stores, locale = 'en') {
   return result
 }
 
-// Users matching every given filter. country/storeId match users assigned to such a store, so org
-// admins (implicit access to all stores, no assignments) appear only when neither is set.
-export function filterUsers(users, { query = '', country = null, storeId = null, status = 'all', multiOnly = false } = {}, storesById = new Map()) {
+// Users matching every given filter. country/storeId/storeIds (a Set, e.g. one location's stores) match users assigned to such a store, so org
+// admins (implicit access to all stores, no assignments) appear only when none is set.
+export function filterUsers(users, { query = '', country = null, storeId = null, storeIds = null, status = 'all', multiOnly = false } = {}, storesById = new Map()) {
   const q = query.trim().toLowerCase()
   return users.filter((u) => {
     if (status === 'active' && !u.is_active) return false
     if (status === 'inactive' && u.is_active) return false
     if (multiOnly && u.store_ids.length < 2) return false
     if (storeId != null && !u.store_ids.includes(storeId)) return false
+    if (storeIds && !u.store_ids.some((id) => storeIds.has(id))) return false
     if (country && !u.store_ids.some((id) => storesById.get(id)?.country_code === country)) return false
     return !q || [u.name, u.email, u.designation].some((f) => f?.toLowerCase().includes(q))
   })

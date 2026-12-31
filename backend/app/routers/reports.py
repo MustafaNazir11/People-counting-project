@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import require_feature
 from app.database import AsyncSessionLocal
 from app.models import ActivityLog, Organization, ReportEvent, User
 from app.routers.account import log_activity
@@ -135,7 +135,7 @@ def _filename(req: ReportRequest, ext: str) -> str:
 async def list_lines(
     store_id: list[int] = Query(default=[], max_length=50),
     sensor_id: list[int] = Query(default=[], max_length=50),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_feature("Reports", "Comparison")),
     db: AsyncSession = Depends(get_db),
 ):
     return {"lines": await accessible_lines(db, current_user, store_id, sensor_id)}
@@ -181,7 +181,7 @@ async def _commit_event(db: AsyncSession, e: ReportEvent) -> dict:
 
 # Saved events are shared by everyone in the organization.
 @router.get("/events")
-async def list_events(current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def list_events(current_user: dict = Depends(require_feature("Events", "Reports", "Comparison")), db: AsyncSession = Depends(get_db)):
     rows = (await db.scalars(select(ReportEvent)
                              .where(ReportEvent.organization_id == current_user["organization_id"])
                              .order_by(ReportEvent.start_date.desc(), ReportEvent.name))).all()
@@ -189,14 +189,15 @@ async def list_events(current_user: dict = Depends(get_current_user), db: AsyncS
 
 
 @router.post("/events", status_code=201)
-async def create_event(body: EventIn, current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def create_event(body: EventIn, current_user: dict = Depends(require_feature("Events", "Reports")),
+                       db: AsyncSession = Depends(get_db)):
     e = ReportEvent(organization_id=current_user["organization_id"], created_by=current_user["id"], **body.model_dump())
     db.add(e)
     return await _commit_event(db, e)
 
 
 @router.put("/events/{event_id}")
-async def update_event(event_id: int, body: EventIn, current_user: dict = Depends(get_current_user),
+async def update_event(event_id: int, body: EventIn, current_user: dict = Depends(require_feature("Events", "Reports")),
                        db: AsyncSession = Depends(get_db)):
     e = await _own_event(db, current_user, event_id)
     for k, v in body.model_dump().items():
@@ -205,7 +206,8 @@ async def update_event(event_id: int, body: EventIn, current_user: dict = Depend
 
 
 @router.delete("/events/{event_id}", status_code=204)
-async def delete_event(event_id: int, current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def delete_event(event_id: int, current_user: dict = Depends(require_feature("Events", "Reports")),
+                       db: AsyncSession = Depends(get_db)):
     await db.delete(await _own_event(db, current_user, event_id))
     await db.commit()
     return Response(status_code=204)
@@ -215,7 +217,7 @@ async def delete_event(event_id: int, current_user: dict = Depends(get_current_u
 async def list_zones(
     store_id: list[int] = Query(default=[], max_length=50),
     sensor_id: list[int] = Query(default=[], max_length=50),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_feature("Reports")),
     db: AsyncSession = Depends(get_db),
 ):
     return {"zones": await accessible_zones(db, current_user, store_id, sensor_id)}
@@ -224,7 +226,7 @@ async def list_zones(
 @router.post("/preview")
 async def preview(
     req: ReportRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_feature("Analytics", "Comparison", "Reports")),
     db: AsyncSession = Depends(get_db),
 ):
     return await _report(req, current_user, db)
@@ -240,7 +242,7 @@ def _cell(v):
 @router.post("/export/csv")
 async def export_csv(
     req: ReportRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_feature("Reports")),
     db: AsyncSession = Depends(get_db),
 ):
     report = await _report(req, current_user, db)
@@ -349,7 +351,7 @@ async def export_csv(
 @router.post("/export/pdf")
 async def export_pdf(
     req: ReportRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_feature("Reports")),
     db: AsyncSession = Depends(get_db),
 ):
     report = await _report(req, current_user, db)
@@ -391,7 +393,7 @@ class EmailReportRequest(ReportRequest):
 @router.post("/email")
 async def email_report(
     req: EmailReportRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_feature("Reports", "Events")),
     db: AsyncSession = Depends(get_db),
 ):
     try:

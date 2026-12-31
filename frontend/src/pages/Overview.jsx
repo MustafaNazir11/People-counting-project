@@ -131,11 +131,11 @@ export default function Overview({ token }) {
   }, [readings, today])
 
   const storeRanking = useMemo(() => {
-    const byStore = new Map(stores.map((s) => [String(s.id), { name: s.name || `Store ${s.id}`, total: 0 }]))
+    const byStore = new Map(stores.map((s) => [String(s.id), { id: String(s.id), name: s.name || `Store ${s.id}`, total: 0 }]))
     for (const row of readings) {
       if (dateKeyOf(row) !== today) continue
       const id = String(row.store_id ?? '')
-      const cur = byStore.get(id) ?? { name: row.store_name || `Store ${id}`, total: 0 }
+      const cur = byStore.get(id) ?? { id, name: row.store_name || `Store ${id}`, total: 0 }
       cur.total += num(row.individuals_in)
       byStore.set(id, cur)
     }

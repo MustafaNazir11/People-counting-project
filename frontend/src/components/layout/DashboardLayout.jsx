@@ -7,6 +7,7 @@ export default function DashboardLayout({
   setActivePage,
   user,
   onLogout,
+  issueCount,
   children,
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -28,22 +29,22 @@ export default function DashboardLayout({
   }
 
   return (
-    <div className="flex min-h-screen">
-      <div className="hidden bg-navy md:block">
-        <Sidebar activePage={activePage} setActivePage={setActivePage} role={user?.role} />
+    <div className={`flex min-h-screen bg-canvas text-ink ${user?.role === 'org_admin' ? 'org-theme' : ''}`}>
+      <div className="hidden bg-navy lg:block">
+        <Sidebar activePage={activePage} setActivePage={setActivePage} role={user?.role} disabled={user?.disabled_features} />
       </div>
 
       {menuOpen && (
-        <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true">
           <button aria-label="Close menu" className="absolute inset-0 bg-ink/40" onClick={() => setMenuOpen(false)} />
           <div className="absolute inset-y-0 start-0 shadow-xl">
-            <Sidebar activePage={activePage} setActivePage={navigate} role={user?.role} />
+            <Sidebar activePage={activePage} setActivePage={navigate} role={user?.role} disabled={user?.disabled_features} />
           </div>
         </div>
       )}
 
       <main className="min-w-0 flex-1">
-        <Header activePage={activePage} user={user} onLogout={onLogout} onMenu={() => setMenuOpen(true)} />
+        <Header activePage={activePage} user={user} onLogout={onLogout} onMenu={() => setMenuOpen(true)} onNavigate={setActivePage} issueCount={issueCount} />
         <section className="px-4 py-6 sm:px-6 md:px-8 md:py-10">{children}</section>
       </main>
     </div>

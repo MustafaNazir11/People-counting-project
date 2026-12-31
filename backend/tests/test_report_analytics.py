@@ -98,8 +98,8 @@ def test_store_access_rule():
     sql = lambda u: " ".join(str(c) for c in _store_access(u))
     admin = sql({"id": 5, "role": "org_admin", "organization_id": 9})
     user = sql({"id": 5, "role": "store_user", "organization_id": 9})
-    assert "organization_id" in admin and "is_active" in admin and "user_store_access" not in admin
-    assert "user_store_access" in user and "organization_id" in user
+    assert "organization_id" in admin and "is_active" not in admin and "user_store_access" not in admin
+    assert "user_store_access" in user and "organization_id" in user and "is_active" in user
 
 
 def test_report_request_line_keys():

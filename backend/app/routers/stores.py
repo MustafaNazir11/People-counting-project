@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import AsyncSessionLocal
 from app.models import Store
 from app.auth.dependencies import get_current_user
-# Same rule as reports and readings: org_admin sees every active store in the org.
+# Same rule as reports and readings: org_admin sees every store in the org.
 from app.services.report_analytics import _store_access
 
 router = APIRouter()
@@ -34,6 +34,7 @@ async def get_stores(
             "name": store.name,
             "location": store.location,
             "country_code": store.country_code,
+            "is_active": store.is_active,
         }
         for store in stores
     ]

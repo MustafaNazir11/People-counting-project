@@ -105,6 +105,7 @@ function EmailPanel({ event, token, onClose }) {
   )
 }
 
+// onOpenReport is null when this user cannot open Reports.
 export default function Events({ token, onOpenReport }) {
   const { t } = useTranslation()
   const { events, error: loadError, create, update, remove } = useSavedEvents(token)
@@ -187,9 +188,11 @@ export default function Events({ token, onOpenReport }) {
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => onOpenReport(ev)} className={iconBtn}>
-                      <FileText size={14} aria-hidden="true" />{t('events.report')}
-                    </button>
+                    {onOpenReport && (
+                      <button type="button" onClick={() => onOpenReport(ev)} className={iconBtn}>
+                        <FileText size={14} aria-hidden="true" />{t('events.report')}
+                      </button>
+                    )}
                     <button type="button" onClick={() => setEmailFor(emailFor === ev.id ? null : ev.id)} aria-expanded={emailFor === ev.id} className={iconBtn}>
                       <Mail size={14} aria-hidden="true" />{t('events.email')}
                     </button>

@@ -7,6 +7,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { sensorOperation } from '../../utils/sensorOperation'
 
 function formatDate(value) {
   if (!value) return null
@@ -132,10 +133,12 @@ export default function SensorDetails({
   error,
   onBack,
   onRefresh,
+  showLicense = false, // org admins
 }) {
   const { t } = useTranslation()
   const currentSensor = details || sensor
   const deviceInfo = details?.device_info
+  const operation = sensorOperation(sensor, sensor.store)
   const readings = Array.isArray(details?.latest_readings) ? details.latest_readings.slice(0, 5) : []
   return (
     <div className="space-y-5">
@@ -187,7 +190,7 @@ export default function SensorDetails({
                   <p className="mt-1 text-sm text-slate-500">
                     {t('sensorDetails.sensorId')} <span className="font-mono text-slate-700">{currentSensor.id}</span>
                     <span className="mx-2 text-slate-300">·</span>
-                    {t('sensorDetails.assignedToStore')} <span className="font-medium text-slate-700">{currentSensor.store_id ?? t('sensorDetails.notAvailable')}</span>
+                    {t('sensorDetails.assignedToStore')} <bdi className="font-medium text-slate-700">{sensor.store?.name ?? currentSensor.store_id ?? t('sensorDetails.notAvailable')}</bdi>
                   </p>
                 </div>
               </div>
@@ -199,6 +202,12 @@ export default function SensorDetails({
               <DataCard label={t('sensorDetails.firmware')} value={currentSensor.firmware_version || deviceInfo?.firmware_version} />
               <DataCard label={t('sensorDetails.ipAddress')} value={currentSensor.ip_address || deviceInfo?.ip_address} mono />
               <DataCard label={t('sensorDetails.lastSeen')} value={formatDate(currentSensor.last_seen_at)} />
+              {showLicense && <>
+                <DataCard label={t('sensors.lastCount')} value={formatDate(sensor.last_reading_at) ?? t('sensors.never')} />
+                <DataCard label={t('sensors.license')} value={[t(`sensors.licenseStatus.${sensor.license_status}`), sensor.license_end_date].filter(Boolean).join(' · ')} />
+                <DataCard label={t('manage.operation')} value={t(`manage.state.${operation.key}`)} />
+                <DataCard label={t('manage.configSynced')} value={formatDate(details.config_synced_at) ?? t('sensors.never')} />
+              </>}
             </div>
           </section>
 

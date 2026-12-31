@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 import logging
 import secrets
+from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy import select, desc, update, func, cast, Numeric
 from sqlalchemy.exc import SQLAlchemyError
@@ -12,7 +13,8 @@ from app.models import (
     Sensor, Store, UserStoreAccess, SensorLineReading, Organization,
     SensorConfiguration, SensorDeviceInfo, SensorRegionReading,
 )
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_current_user, require_feature
+from app.routers.account import activation_state, license_status
 from app.services.vs125_service import (
     SensorPayload,
     authenticate_device,
@@ -23,7 +25,7 @@ from app.services.vs125_service import (
     ingest_region_report
 )
 # Dates are Kuwait calendar days, matching reports.
-from app.services.report_analytics import REPORT_TIMEZONE, _utc_bound
+from app.services.report_analytics import REPORT_TIMEZONE, _store_access, _utc_bound
 
 router = APIRouter(prefix="/sensors/vs125", tags=["VS125"])
 logger = logging.getLogger(__name__)
@@ -32,6 +34,14 @@ logger = logging.getLogger(__name__)
 async def get_db():
     async with AsyncSessionLocal() as session:
         yield session
+
+
+def _require_license(sensor) -> None:
+    """Refuse data from an enabled sensor whose license term has ended or not started."""
+    today = datetime.now(ZoneInfo(REPORT_TIMEZONE)).date()
+    status = license_status(sensor.license_start_date, sensor.license_end_date, today)
+    if activation_state(True, status) != "active":
+        raise HTTPException(status_code=403, detail="Sensor license is not valid")
 
 
 @router.post("/ingest")
@@ -57,7 +67,7 @@ async def ingest_vs125(
 
     try:
         result = await db.execute(
-            select(Sensor.id)
+            select(Sensor.license_start_date, Sensor.license_end_date)
             .join(Store, Sensor.store_id == Store.id)
             .join(
                 Organization,
@@ -71,7 +81,7 @@ async def ingest_vs125(
             )
         )
 
-        sensor_is_allowed = result.scalar_one_or_none()
+        allowed_sensor = result.one_or_none()
 
     except SQLAlchemyError as exc:
         logger.error(
@@ -83,11 +93,12 @@ async def ingest_vs125(
             detail="Sensor access validation is unavailable.",
         ) from exc
 
-    if sensor_is_allowed is None:
+    if allowed_sensor is None:
         raise HTTPException(
             status_code=403,
             detail="Sensor, store, or organization is inactive or unavailable.",
         )
+    _require_license(allowed_sensor)
 
     try:
         records_saved = await ingest_readings(
@@ -170,6 +181,7 @@ async def vs125_device_webhook(
             status_code=403,
             detail="Sensor, store, or organization is inactive or unavailable",
         )
+    _require_license(sensor)
 
     try:
         data = await request.json()
@@ -423,9 +435,7 @@ async def get_vs125_readings(
         .join(Sensor, Sensor.id == SensorLineReading.sensor_id)
         .join(Store, Store.id == Sensor.store_id)
         .where(
-            Store.organization_id == current_user["organization_id"],
-            Store.is_active.is_(True),
-            Sensor.is_enabled.is_(True),
+            *_store_access(current_user),  # includes disabled sensors: their history stays
         )
     )
 
@@ -513,7 +523,7 @@ async def get_vs125_readings(
 async def get_vs125_region_summary(
     start_date: date = Query(...),
     end_date: date = Query(...),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_feature("Analytics", "Comparison")),
     db: AsyncSession = Depends(get_db),
 ):
     """Per-region totals for the date range (UTC days), aggregated in SQL."""
@@ -552,9 +562,7 @@ async def get_vs125_region_summary(
         .join(Sensor, Sensor.id == R.sensor_id)
         .join(Store, Store.id == Sensor.store_id)
         .where(
-            Store.organization_id == current_user["organization_id"],
-            Store.is_active.is_(True),
-            Sensor.is_enabled.is_(True),
+            *_store_access(current_user),  # includes disabled sensors: their history stays
             R.recorded_at >= _utc_bound(start_date),
             R.recorded_at < _utc_bound(end_date + timedelta(days=1)),
         )

@@ -1,16 +1,14 @@
 from datetime import date, datetime
-from typing import Literal
-from zoneinfo import ZoneInfo
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import FEATURES, get_current_user
 from app.database import AsyncSessionLocal
 from app.models import ActivityLog, Organization, Store, User, UserStoreAccess
-from app.services.report_analytics import REPORT_TIMEZONE
 
 router = APIRouter(prefix="/account", tags=["Account"])
 
@@ -36,15 +34,17 @@ async def log_activity(db: AsyncSession, user: dict, action: str, details: dict 
 
 def stage_admin_audit(db: AsyncSession, admin: dict, organization_id: int, action: str,
                       resource_type: str, resource_id: int, **meta) -> None:
-    """Add a platform-admin audit row to the caller's transaction: it commits or rolls back with the change.
+    """Add a management audit row, by a platform admin or an org admin, to the caller's transaction: it commits or rolls back with the change.
 
     Pass only explicit non-secret fields as meta, never a request body.
     """
+    is_platform = admin["role"] == "platform_admin"
     db.add(ActivityLog(
         organization_id=organization_id,
-        user_id=None,  # platform admins are not organization users; the actor is recorded in details
+        # Platform admins are not organization users, so only details records them.
+        user_id=None if is_platform else admin["id"],
         action=action,
-        details={**meta, "actor": "platform_admin", "actor_id": admin["id"],
+        details={**meta, "actor": "platform_admin" if is_platform else "user", "actor_id": admin["id"],
                  "resource_type": resource_type, "resource_id": resource_id},
     ))
 
@@ -64,20 +64,64 @@ async def store_ids_by_user(db: AsyncSession, organization_id: int) -> dict[int,
     return result
 
 
-def license_status(start: date | None, end: date | None, today: date) -> dict:
-    """Elapsed share of the license term and its label: active, expiring_soon (>= 90%) or expired."""
+async def last_logins(db: AsyncSession, organization_id: int) -> dict[int, datetime]:
+    """Each user's latest successful sign-in. Sign-ins are logged since migration 0017, so a missing user
+    means "none recorded", not proof that the account was never used before that."""
+    return dict((await db.execute(
+        select(ActivityLog.user_id, func.max(ActivityLog.created_at))
+        .where(ActivityLog.organization_id == organization_id, ActivityLog.action == "login",
+               ActivityLog.user_id.is_not(None))
+        .group_by(ActivityLog.user_id)
+    )).all())
+
+
+async def activity_page(db: AsyncSession, where: list, limit: int, offset: int) -> dict:
+    """One page of activity logs, newest first. The caller's `where` carries the access rule."""
+    source = select(ActivityLog, User.name, User.email, Organization.name).outerjoin(
+        User, User.id == ActivityLog.user_id).join(Organization, Organization.id == ActivityLog.organization_id).where(*where)
+    total = (await db.execute(select(func.count()).select_from(source.subquery()))).scalar_one()
+    rows = (await db.execute(
+        source.order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc()).limit(limit).offset(offset)
+    )).all()
+    return {
+        "total": total,
+        "logs": [
+            {
+                "id": log.id,
+                "action": log.action,
+                "details": log.details,
+                "created_at": log.created_at,
+                "user_name": name,
+                "user_email": email,
+                "organization_name": organization,
+            }
+            for log, name, email, organization in rows
+        ],
+    }
+
+
+def license_status(start: date | None, end: date | None, today: date) -> str:
+    """A license term's label: none, scheduled (not started), active, expiring_soon (>= 90% elapsed) or expired."""
     if start is None or end is None:
-        return {"status": "none", "percent": None}
-    total = (end - start).days
-    elapsed = (today - start).days
-    percent = 100.0 if total <= 0 else min(100.0, max(0.0, elapsed * 100 / total))
+        return "none"
+    if today < start:
+        return "scheduled"
     if today > end:
-        status = "expired"
-    elif percent >= 90:
-        status = "expiring_soon"
-    else:
-        status = "active"
-    return {"status": status, "percent": round(percent, 1)}
+        return "expired"
+    return "expiring_soon" if (today - start).days * 10 >= (end - start).days * 9 else "active"
+
+
+def activation_state(is_enabled: bool, license: str) -> str:
+    """Whether a sensor may count, from its switch and its license_status. Only "active" sensors may send data.
+
+    active: enabled and licensed, or enabled before licenses existed (status none); such a sensor keeps counting,
+    but new sensors start disabled, so none can get here without a license. blocked: enabled, but outside its term.
+    ready: disabled, can be enabled. pending_license: disabled, and needs a valid license first.
+    """
+    licensed = license in ("active", "expiring_soon")
+    if is_enabled:
+        return "active" if licensed or license == "none" else "blocked"
+    return "ready" if licensed else "pending_license"
 
 
 @router.get("/profile")
@@ -99,7 +143,6 @@ async def profile(current_user: dict = Depends(get_current_user), db: AsyncSessi
         ).order_by(User.id)
     )).scalars().all()
 
-    today = datetime.now(ZoneInfo(REPORT_TIMEZONE)).date()
     return {
         "name": user.name,
         "email": user.email,
@@ -107,16 +150,13 @@ async def profile(current_user: dict = Depends(get_current_user), db: AsyncSessi
         "role": user.role,
         "organization": org.name,
         "organization_admins": admins,
+        "disabled_features": current_user.get("disabled_features", []),
         "access": {
             "all_stores": is_admin,
             "stores": stores,
             "can_view_activity_logs": is_admin,
         },
-        "license": {
-            "start_date": org.license_start_date,
-            "end_date": org.license_end_date,
-            **license_status(org.license_start_date, org.license_end_date, today),
-        },
+        "service_provider": {"name": org.service_provider_name, "email": org.service_provider_email},
     }
 
 
@@ -144,34 +184,19 @@ async def track_activity(
 async def activity_logs(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    user_id: Annotated[int | None, Query(ge=1)] = None,
+    action: Annotated[str | None, Query(max_length=50)] = None,
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     if current_user["role"] != "org_admin":
         raise HTTPException(status_code=403, detail="Only organization admins can view activity logs")
-    where = ActivityLog.organization_id == current_user["organization_id"]
-    total = (await db.execute(select(func.count()).select_from(ActivityLog).where(where))).scalar_one()
-    rows = (await db.execute(
-        select(ActivityLog, User.name, User.email)
-        .outerjoin(User, User.id == ActivityLog.user_id)
-        .where(where)
-        .order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc())
-        .limit(limit).offset(offset)
-    )).all()
-    return {
-        "total": total,
-        "logs": [
-            {
-                "id": log.id,
-                "action": log.action,
-                "details": log.details,
-                "created_at": log.created_at,
-                "user_name": name,
-                "user_email": email,
-            }
-            for log, name, email in rows
-        ],
-    }
+    where = [ActivityLog.organization_id == current_user["organization_id"]]
+    if user_id is not None:
+        where.append(ActivityLog.user_id == user_id)
+    if action:
+        where.append(ActivityLog.action == action)
+    return await activity_page(db, where, limit, offset)
 
 
 @router.get("/directory")
@@ -187,6 +212,7 @@ async def directory(current_user: dict = Depends(get_current_user), db: AsyncSes
         select(User).where(User.organization_id == org_id).order_by(User.name)
     )).scalars().all()
     store_ids = await store_ids_by_user(db, org_id)
+    logins = await last_logins(db, org_id)
     return {
         "organization": (await db.get(Organization, org_id)).name,
         "stores": [
@@ -196,7 +222,36 @@ async def directory(current_user: dict = Depends(get_current_user), db: AsyncSes
         ],
         "users": [
             {"id": u.id, "name": u.name, "email": u.email, "designation": u.designation, "role": u.role,
-             "is_active": u.is_active, "store_ids": store_ids.get(u.id, [])}
+             "is_active": u.is_active, "store_ids": store_ids.get(u.id, []),
+             "disabled_features": u.disabled_features, "last_login_at": logins.get(u.id)}
             for u in users
         ],
     }
+
+
+class UserFeaturesIn(BaseModel):
+    disabled_features: set[Literal[FEATURES]]  # type: ignore[valid-type]
+
+
+@router.put("/users/{user_id}/features")
+async def update_user_features(
+    user_id: int, body: UserFeaturesIn,
+    current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    """Choose which pages one store user can open. Takes effect on that user's next request."""
+    if current_user["role"] != "org_admin":
+        raise HTTPException(status_code=403, detail="Only organization admins can change page access")
+    user = await db.get(User, user_id)
+    if user is None or user.organization_id != current_user["organization_id"]:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.role == "org_admin":
+        raise HTTPException(status_code=422, detail="Organization admins always have access to every page")
+    before, after = user.disabled_features, sorted(body.disabled_features)
+    if before != after:
+        user.disabled_features = after
+        # Commits the change and its audit row together.
+        await log_activity(db, current_user, "user_features", {
+            "resource_type": "user", "resource_id": user.id, "name": user.name,
+            "disabled_features": {"from": before, "to": after},
+        })
+    return {"id": user_id, "disabled_features": after}
